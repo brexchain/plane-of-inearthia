@@ -18,8 +18,13 @@ export function createIssOrbit(): EngineModule {
     id: 'issOrbit', init() {},
     onSettings(s, ctx) { if (s.showIss === on) return; on = s.showIss; if (on && !past) build(ctx); for (const m of [past, next, dot]) if (m) m.mesh.visible = on; if (!on) labels?.hideAll(); },
     update(dt, ctx) {
-      if (!on || !dot || !labels) return; const t = ctx.timeMs(); if (!(Math.abs(t - last) < 15000)) track(t);
-      issPosition(t, p); dot.set(0, p.lat, p.lon, ALT); labels.move('iss', p.lat, p.lon, ALT); labels.update(dt, ctx);
+      if (!on || !dot || !labels || !past || !next) return;
+      const peakLift = Math.min(18, ctx.uniforms.uReliefExag.value * 8849);
+      const liveAlt = Math.max(ALT, peakLift + 1.6);
+      past.material.uniforms['uLift']!.value = liveAlt - ALT;
+      next.material.uniforms['uLift']!.value = liveAlt - ALT;
+      const t = ctx.timeMs(); if (!(Math.abs(t - last) < 15000)) track(t);
+      issPosition(t, p); p.alt = liveAlt; dot.set(0, p.lat, p.lon, liveAlt); labels.move('iss', p.lat, p.lon, liveAlt); labels.update(dt, ctx);
     },
     pick: (ray, ctx) => (on ? pickNearest(ray, ctx, 'iss', pos, 0.03) : null),
     dispose() { past?.dispose(); next?.dispose(); dot?.dispose(); labels?.dispose(); },

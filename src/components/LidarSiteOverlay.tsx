@@ -1,9 +1,12 @@
 /** LiDAR site card with an illustrative point cloud whose forest canopy can be peeled away. */
+import { Compass, Plane } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { getAncientSiteDetail, type AncientSiteDetail } from '../data/ancientSiteDetails';
 import { lidarSiteById, type LidarSite } from '../data/lidarSites';
 import type { CardProps } from '../types/earth';
 import { Block, FactList, GeoCardShell, GoButtons, LinkList, StatGrid, fmtLL } from './GeoCardShell';
 import { NasaLidarScanCard } from './NasaLidarScanCard';
+import { SiteInspectorModal } from './SiteInspectorModal';
 
 const box = (x: number, y: number, cx: number, cy: number, r: number, h: number): number => { const d = Math.max(Math.abs(x - cx), Math.abs(y - cy)); return d < r ? Math.ceil((1 - d / r) * 5) / 5 * h : 0; };
 /** Schematic relief in 0..1 for x,y in -1..1 */
@@ -29,17 +32,45 @@ function draw(c: HTMLCanvasElement, p: LidarSite['pattern'], canopy: number): vo
 }
 export function LidarSiteOverlay(props: CardProps) {
   const { selection: s, engine, onClose } = props, site = lidarSiteById(s.id), cv = useRef<HTMLCanvasElement>(null), [canopy, setCanopy] = useState(100), [how, setHow] = useState(false);
+  const [inspecting, setInspecting] = useState<AncientSiteDetail | null>(null);
   useEffect(() => { if (cv.current && site) draw(cv.current, site.pattern, canopy / 100); }, [canopy, site, how]);
   if (how) return <NasaLidarScanCard {...props} onClose={() => setHow(false)} />;
   if (!site) return <GeoCardShell kind="lidar" title={s.label} icon="⌖" onClose={onClose}><p>No record for this site.</p></GeoCardShell>;
+  const detail = getAncientSiteDetail('lidar', site.id);
+  const fallback: AncientSiteDetail = detail ?? {
+    kind: 'lidar', id: site.id, name: site.name, shortLabel: site.name, subtitle: `${site.culture}, ${site.country}`,
+    country: site.country, cc: site.cc, lat: site.lat, lon: site.lon, culture: site.culture, period: site.period,
+    dimensions: 'Multi-hectare archaeological survey zone', materials: 'Earthworks, stone & ancient foundations',
+    alignment: 'Surveyed landscape axes', scaleM: 300,
+    blueprint: site.pattern === 'rings' ? 'generic-ring' : site.pattern === 'mounds' ? 'generic-mounds' : 'generic-grid',
+    flyAircraft: 'cessna', flyHeadingDeg: 90, inspectDistance: 16,
+    summary: site.found[0] ?? site.scanned, deepFacts: site.found, sectionsLabel: 'Elevation profile', alignmentNote: site.scanned,
+  };
+  const flyThere = (): void => {
+    engine.setSettings({ drainWater: true, reliefDetail: 'ultra', showLidarSites: true });
+    engine.startFlight({ aircraft: fallback.flyAircraft, lat: site.lat - 0.12, lon: site.lon - 0.12, headingDeg: fallback.flyHeadingDeg });
+  };
   return (
-    <GeoCardShell kind="lidar" title={site.name} subtitle={`${site.culture}, ${site.country}`} cc={site.cc} onClose={onClose}>
-      <div><canvas ref={cv} width={620} height={340} className="w-full rounded-lg border border-cyan-300/20" role="img" aria-label="Illustrative point cloud of the kind of structures found here" />
-        <label className="mt-1.5 flex min-h-8 items-center gap-2"><span className="shrink-0">Forest cover</span><input type="range" min={0} max={100} value={canopy} onChange={(e) => setCanopy(+e.target.value)} className="flex-1 accent-cyan-400" /><span className="w-10 text-right tabular-nums">{canopy} %</span></label>
-        <p className="text-[11px] text-amber-200/90">Schematic drawing, not survey data.</p></div>
-      <StatGrid rows={[['Period', site.period], ['Position', fmtLL(site)]]} /><Block title="Survey"><p>{site.scanned}</p></Block><Block title="What it showed"><FactList items={site.found} /></Block>
-      <button type="button" onClick={() => setHow(true)} className="min-h-9 w-full rounded-lg border border-cyan-300/30 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/30">How LiDAR works</button>
-      <GoButtons engine={engine} at={site} distance={30} /><LinkList items={site.links} />
-    </GeoCardShell>
+    <>
+      <GeoCardShell kind="lidar" title={site.name} subtitle={`${site.culture}, ${site.country}`} cc={site.cc} onClose={onClose}>
+        <div><canvas ref={cv} width={620} height={340} className="w-full rounded-lg border border-cyan-300/20" role="img" aria-label="Illustrative point cloud of the kind of structures found here" />
+          <label className="mt-1.5 flex min-h-8 items-center gap-2"><span className="shrink-0">Forest cover</span><input type="range" min={0} max={100} value={canopy} onChange={(e) => setCanopy(+e.target.value)} className="flex-1 accent-cyan-400" /><span className="w-10 text-right tabular-nums">{canopy} %</span></label>
+          <p className="text-[11px] text-amber-200/90">Schematic drawing, not survey data.</p></div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(site, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-500/20 px-2 font-semibold text-amber-100 hover:bg-amber-500/35">
+            <Compass size={14} /> Inspect
+          </button>
+          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 font-semibold text-sky-100 hover:bg-sky-500/35">
+            <Plane size={14} /> Fly there
+          </button>
+        </div>
+        <StatGrid rows={[['Period', site.period], ...(detail ? [['Alignment', detail.alignment] as [string, string]] : []), ['Position', fmtLL(site)]]} />
+        <Block title="Survey"><p>{site.scanned}</p></Block>
+        <Block title="What it showed"><FactList items={detail ? detail.deepFacts.slice(0, 3) : site.found} /></Block>
+        <button type="button" onClick={() => setHow(true)} className="min-h-9 w-full rounded-lg border border-cyan-300/30 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/30">How LiDAR works</button>
+        <GoButtons engine={engine} at={site} distance={22} /><LinkList items={site.links} />
+      </GeoCardShell>
+      {inspecting && <SiteInspectorModal site={inspecting} engine={engine} onSelectSite={setInspecting} onClose={() => setInspecting(null)} />}
+    </>
   );
 }

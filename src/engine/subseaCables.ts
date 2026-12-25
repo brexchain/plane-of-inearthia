@@ -7,7 +7,7 @@ export function createSubseaCables(): EngineModule {
   let rib: Ribbons | null = null, labels: LabelSet | null = null, on = false; let pts: { id: string; label: string; lat: number; lon: number; alt: number }[] = [];
   const build = (ctx: EngineContext): void => {
     const all = SUBSEA_CABLES.flatMap((c, i) => c.paths.map((p, k) => { const x = new Color(c.color); return { c, points: smoothPath(p, 8), alt: 0.3, color: [x.r, x.g, x.b] as [number, number, number], phase: i * 0.17 + k * 0.4 }; }));
-    rib = createRibbons(all, ctx.uniforms, { widthPx: 2.4, opacity: 0.8, pulses: 3, pulseSpeed: 0.12, pulseLen: 0.12 }); ctx.world.add(rib.mesh);
+    rib = createRibbons(all, ctx.uniforms, { widthPx: 2.6, opacity: 0.85, pulses: 3, pulseSpeed: 0.12, pulseLen: 0.12, relief: ctx.textures.relief }); ctx.world.add(rib.mesh);
     pts = all.flatMap((a) => a.points.filter((_, k) => k % 4 === 2).map((p) => ({ id: a.c.id, label: a.c.name, lat: p.lat, lon: p.lon, alt: 0.3 })));
     labels = new LabelSet(ctx, 'cable', SUBSEA_CABLES.map((c) => { const p = all.find((a) => a.c === c)!.points, m = p[Math.floor(p.length * 0.45)]!; return { id: c.id, lat: m.lat, lon: m.lon, alt: 0.3, text: c.name, priority: c.lengthKm / 1000 }; }), (l) => ctx.select({ kind: 'cable', id: l.id, label: l.text, lat: l.lat, lon: l.lon }));
   };

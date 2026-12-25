@@ -28,7 +28,7 @@ export function createConstellations(): EngineModule {
     },
     onSettings(s) { on = s.showConstellations; if (lines) lines.visible = on; if (!on && labels) { labels.showAll(false); labels.update('scene'); } },
     update(_dt, ctx) {
-      const f = (cel?.userData['starFade'] as number | undefined) ?? 1; mat.uniforms['uFade']!.value = f; lm.opacity = 0.15 + 0.4 * f; if (!on || !sid || !cel) return; sid.updateWorldMatrix(true, false); const map = ctx.settings().viewMode === 'map' && ctx.mode() === 'explore';
+      const f = (cel?.userData['starFade'] as number | undefined) ?? 1; mat.uniforms['uFade']!.value = f; lm.opacity = 0.36 + 0.54 * f; if (!on || !sid || !cel) return; sid.updateWorldMatrix(true, false); const map = ctx.settings().viewMode === 'map' && ctx.mode() === 'explore';
       for (let i = 0; i < dirs.length; i++) { d.copy(dirs[i]!).transformDirection(sid.matrixWorld); const it = labels.items[i]!; it.visible = map ? !behindEarth(ctx, d) : d.dot(ctx.camera.up) > -0.02; it.pos.copy(d).multiplyScalar(cel.scale.x).add(cel.position); } labels.update('scene');
     },
     dispose() { dead = true; labels?.dispose(); stars?.geometry.dispose(); lines?.geometry.dispose(); mat.dispose(); lm.dispose(); },

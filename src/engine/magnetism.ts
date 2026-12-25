@@ -3,7 +3,8 @@
  * field in the meridian plane and swept around the axis. They visualise ideas, they are not a model of the measured geomagnetic field.
  */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Group, LineSegments, Mesh, MeshBasicMaterial, ShaderMaterial, TorusGeometry } from 'three';
-import type { EngineModule, MagneticPreset } from '../types/earth';
+import type { EngineContext, EngineModule, MagneticPreset } from '../types/earth';
+import { terrainHeightUnits } from './flightRadarData';
 import { DISK_R, GLOBE_R } from './projection';
 import { SkyLabels, type SkyLabel } from './skyLabels';
 /** ring radius, height, current */
@@ -38,16 +39,25 @@ export function createMagnetism(): EngineModule {
   const mat = new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uP: { value: 0 } }, vertexShader: 'attribute vec2 k; varying vec2 vK; void main(){ vK=k; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: 'uniform float uP; varying vec2 vK; void main(){ float f=fract(vK.x/14.-uP); float d=smoothstep(.55,.92,f)*(1.-smoothstep(.92,1.,f)); vec3 c=vK.y<.5?vec3(.25,.75,1.):vec3(1.,.55,.25); gl_FragColor=vec4(c*(.26+1.4*d),1.); }' });
   const rm = new MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.75 }); const clear = (): void => { for (const c of [...rings.children]) { (c as Mesh).geometry.dispose(); rings.remove(c); } if (lines) { lines.geometry.dispose(); root.remove(lines); lines = null; } };
-  const fit = (m: number): void => { root.scale.setScalar(1 + ((GLOBE_R * 1.5) / DISK_R - 1) * m); };
+  const fit = (m: number, ctx: EngineContext): void => {
+    const s = ctx.settings();
+    const maxReliefU = terrainHeightUnits(7000, s.drainWater, s.flightExag);
+    const globeR = Math.max(GLOBE_R * 2.15, (GLOBE_R + maxReliefU) * 1.75);
+    root.scale.setScalar(1 + (globeR / DISK_R - 1) * m);
+  };
+  const placeCern = (ctx: EngineContext): void => {
+    const s = ctx.settings();
+    ctx.project(46.2338, 6.0532, Math.max(0.6, terrainHeightUnits(ctx.elevation(46.2338, 6.0532), s.drainWater, s.flightExag) + 0.65), cern.pos);
+  };
   return {
     id: 'magnetism',
     init(ctx) { ctx.world.add(root); labels = new SkyLabels(ctx); cern = labels.add('CERN · LHC', '#ffd98a', { kind: 'cern', id: 'lhc', label: 'CERN Large Hadron Collider', lat: 46.2338, lon: 6.0532 }); },
     onSettings(s, ctx) {
-      const want = s.magneticPreset ?? (s.terrainMode === 'magneticOnly' ? 'twoRing' : null); ac = s.magneticCurrent === 'AC'; if (want === cur) return; cur = want; clear(); root.visible = !!want; cern.visible = !!want; ctx.project(46.2338, 6.0532, 1.5, cern.pos); if (!want) { labels.update('world'); return; }
-      lines = new LineSegments(build(want), mat); lines.frustumCulled = false; lines.renderOrder = 5; root.add(lines); for (const [a, b] of MAGNETIC_INFO[want].rings) { const r = new Mesh(new TorusGeometry(a, 0.45, 8, 128), rm); r.rotation.x = Math.PI / 2; r.position.y = b; rings.add(r); } fit(ctx.morph());
+      const want = s.magneticPreset ?? (s.terrainMode === 'magneticOnly' ? 'twoRing' : null); ac = s.magneticCurrent === 'AC'; if (want === cur) return; cur = want; clear(); root.visible = !!want; cern.visible = !!want; placeCern(ctx); if (!want) { labels.update('world'); return; }
+      lines = new LineSegments(build(want), mat); lines.frustumCulled = false; lines.renderOrder = 5; root.add(lines); for (const [a, b] of MAGNETIC_INFO[want].rings) { const r = new Mesh(new TorusGeometry(a, 0.45, 8, 128), rm); r.rotation.x = Math.PI / 2; r.position.y = b; rings.add(r); } fit(ctx.morph(), ctx);
     },
-    onMorph(m, ctx) { if (cur) { fit(m); ctx.project(46.2338, 6.0532, 1.5, cern.pos); } },
-    update(dt) { if (!cur) return; phase += dt; mat.uniforms['uP']!.value = ac ? Math.sin(phase * 2.4) * 0.7 : phase * 0.45; labels.update('world'); },
+    onMorph(m, ctx) { if (cur) { fit(m, ctx); placeCern(ctx); } },
+    update(dt, ctx) { if (!cur) return; fit(ctx.morph(), ctx); placeCern(ctx); phase += dt; mat.uniforms['uP']!.value = ac ? Math.sin(phase * 2.4) * 0.7 : phase * 0.45; labels.update('world'); },
     dispose() { clear(); mat.dispose(); rm.dispose(); labels?.dispose(); },
   };
 }

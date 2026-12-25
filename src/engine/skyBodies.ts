@@ -62,7 +62,7 @@ export function createSkyBodies(): SkyBodies {
       normalAt(s.lat, s.lon, 1, disc.position); disc.visible = local; sunW.copy(disc.position).applyQuaternion(celestial.quaternion); D.uSun.value.copy(sunW);
       dome.visible = local; dome.position.copy(camera.position); D.uDen.value = density; D.uDip.value = dip;
       const h = sunW.dot(D.uUp.value), df = Math.min(1, Math.max(0, (h + 0.12) / 0.26)), tw = Math.exp(-(((h + 0.03) / 0.12) ** 2)); haze.setRGB(0.015 + 0.42 * df + 0.2 * tw, 0.02 + 0.58 * df + 0.08 * tw, 0.04 + 0.78 * df + 0.06 * tw);
-      celestial.userData['starFade'] = local ? 1 - Math.min(1, density * 3 * (df * 1.15 + tw * 0.15)) : 0.85;
+      celestial.userData['starFade'] = local ? 1 - Math.min(1, density * 3 * (df * 1.15 + tw * 0.15)) : 0.95;
       track.visible = local && c.settings().dome !== 'off';
       if (track.visible && Math.abs(trackDec - s.lat) > 0.02) { trackDec = s.lat; const a = track.geometry.getAttribute('position') as BufferAttribute; for (let i = 0; i <= 120; i++) { normalAt(s.lat, i * 3, 1, v); a.setXYZ(i, v.x, v.y, v.z); } a.needsUpdate = true; }
       const far = c.settings().viewMode === 'eye' && c.settings().eyeAltitudeM > 1e8;

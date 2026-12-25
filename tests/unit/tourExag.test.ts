@@ -5,6 +5,7 @@ import { TOUR_PLAYLISTS, TOUR_STOPS, clampTourIndex, filterTourStops } from '../
 import { KM_PER_UNIT } from '../../src/engine/projection.ts';
 import {
   DEFAULT_FLIGHT_EXAG,
+  DEM_PEAK_SCALE,
   FLIGHT_EXAG_MAX,
   FLIGHT_EXAG_MIN,
   flightHeightUnits,
@@ -13,15 +14,29 @@ import {
   terrainSyncExag,
 } from '../../src/engine/flightRadarData.ts';
 
-test('default exaggeration is 100x and scales cleanly from 1x up to 500x', () => {
+test('default exaggeration is 100x, Kobayashi is disabled by default, and exag scales 1x to 500x', () => {
   assert.equal(DEFAULT_FLIGHT_EXAG, 100);
   assert.equal(DEFAULT_SETTINGS.flightExag, 100);
+  assert.equal(DEFAULT_SETTINGS.showKobayashi, false);
   assert.equal(FLIGHT_EXAG_MIN, 1);
   assert.equal(FLIGHT_EXAG_MAX, 500);
   assert.equal(terrainSyncExag(0), 1);
   assert.equal(terrainSyncExag(100), 100);
   assert.equal(terrainSyncExag(500), 500);
   assert.equal(terrainSyncExag(999), 500);
+});
+
+test('DEM_PEAK_SCALE renders cruise jets at true proportional height above DEM Himalayan peaks', () => {
+  const demCrestM = 5814; // max Himalayan cell height in downsampled relief.webp
+  const demEverestCellM = 5093; // Mount Everest coordinate cell in relief.webp
+  const jetCrest = flightRenderAltUnits(11278, demCrestM, true, 100, 0.012, DEM_PEAK_SCALE);
+  const ratioCrest = jetCrest.planeU / jetCrest.groundU;
+  const jetEverest = flightRenderAltUnits(11278, demEverestCellM, true, 100, 0.012, DEM_PEAK_SCALE);
+  const ratioEverest = jetEverest.planeU / jetEverest.groundU;
+  assert.ok(ratioCrest > 1.08 && ratioCrest < 1.25, `Expected ~1.13x crest ratio, got ${ratioCrest.toFixed(3)}x`);
+  assert.ok(ratioEverest > 1.22 && ratioEverest < 1.34, `Expected ~1.28x Everest ratio, got ${ratioEverest.toFixed(3)}x`);
+  const jet500 = flightRenderAltUnits(11278, demEverestCellM, true, 500, 0.012, DEM_PEAK_SCALE);
+  assert.ok(Math.abs(jet500.planeU / jet500.groundU - ratioEverest) < 1e-6, 'Relative height ratio stays invariant across 100x-500x');
 });
 
 test('radar plane altitude stays at exact relative height above exaggerated ground and drained trenches', () => {

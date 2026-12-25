@@ -1,8 +1,10 @@
 /** Shared helpers of the live-layer modules: GPU-morphed ribbons and dots, DOM labels, screen-space picking. */
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3, type Raycaster } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3, type Raycaster, type Texture } from 'three';
 import type { EngineContext, LatLon, Selection, SharedUniforms } from '../types/earth';
 import { STARTER_PLACES } from '../data/places';
 import { PROJECTION_GLSL, greatCircleKm, interpolateGreatCircle } from './projection.ts';
+import { TERRAIN_HEIGHT_GLSL } from './riverFlow.ts';
+import { terrainHeightUnits } from './flightRadarData.ts';
 
 /** Densify waypoints along great circles so that they follow the surface. */
 export function densify(points: LatLon[], stepKm = 150): LatLon[] {
@@ -31,7 +33,7 @@ export const pathLengthKm = (p: LatLon[]): number => { let s = 0; for (let i = 1
 
 export interface RibbonPath { points: LatLon[]; /** base altitude, units */ alt: number; /** extra altitude at mid-path */ arc?: number; color: [number, number, number]; phase?: number }
 export interface Ribbons { mesh: Mesh; material: ShaderMaterial; /** rewrite path i in place (same point count) */ rewrite(i: number, points: LatLon[]): void; dispose(): void }
-export interface RibbonStyle { widthPx?: number; opacity?: number; /** pulses along each path */ pulses?: number; /** path lengths per second */ pulseSpeed?: number; pulseLen?: number; dash?: number; dynamic?: boolean }
+export interface RibbonStyle { widthPx?: number; opacity?: number; /** pulses along each path */ pulses?: number; /** path lengths per second */ pulseSpeed?: number; pulseLen?: number; dash?: number; dynamic?: boolean; /** optional relief texture to drape ribbons above terrain/seabed */ relief?: Texture }
 
 /** Screen-space-wide lines, morphed on the GPU. One draw call for all paths. */
 export function createRibbons(paths: RibbonPath[], shared: SharedUniforms, style: RibbonStyle = {}): Ribbons {
@@ -56,14 +58,20 @@ export function createRibbons(paths: RibbonPath[], shared: SharedUniforms, style
   const geo = new BufferGeometry(), aA = new BufferAttribute(A, 3), aB = new BufferAttribute(B, 3);
   if (style.dynamic) { aA.setUsage(DynamicDrawUsage); aB.setUsage(DynamicDrawUsage); }
   geo.setAttribute('pa', aA); geo.setAttribute('pb', aB); geo.setAttribute('meta', new BufferAttribute(M, 4)); geo.setAttribute('col', new BufferAttribute(C, 3)); geo.setIndex(new BufferAttribute(idx, 1));
+  const hasRelief = !!style.relief;
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide,
-    uniforms: { ...shared, uRes: { value: [1280, 800] }, uW: { value: style.widthPx ?? 2 }, uOp: { value: style.opacity ?? 0.7 }, uPulse: { value: [style.pulses ?? 0, style.pulseSpeed ?? 0.1, style.pulseLen ?? 0.15] }, uDash: { value: style.dash ?? 0 }, uLift: { value: 0 }, uUnder: { value: 0 } },
-    vertexShader: `attribute vec3 pa, pb; attribute vec4 meta; attribute vec3 col; uniform float uMorph, uW, uLift, uUnder; uniform vec2 uRes; varying vec3 vC; varying vec2 vT; varying float vS;
+    uniforms: { ...shared, uRes: { value: [1280, 800] }, uW: { value: style.widthPx ?? 2 }, uOp: { value: style.opacity ?? 0.7 }, uPulse: { value: [style.pulses ?? 0, style.pulseSpeed ?? 0.1, style.pulseLen ?? 0.15] }, uDash: { value: style.dash ?? 0 }, uLift: { value: 0 }, uUnder: { value: 0 }, uHasRelief: { value: hasRelief ? 1 : 0 }, ...(hasRelief ? { uRelief: { value: style.relief } } : {}) },
+    vertexShader: `attribute vec3 pa, pb; attribute vec4 meta; attribute vec3 col; uniform float uMorph, uW, uLift, uUnder, uReliefExag, uDrain, uHasRelief; uniform vec2 uRes; varying vec3 vC; varying vec2 vT; varying float vS;
       ${PROJECTION_GLSL}
-      float hh(float a){ return uUnder > .5 ? -1.25 : a + uLift; }
+      ${hasRelief ? `uniform sampler2D uRelief; ${TERRAIN_HEIGHT_GLSL}` : ''}
+      float hh(vec2 ll, float a){
+        if (uUnder > .5) return -1.25;
+        ${hasRelief ? 'if (uHasRelief > .5) return overlayTerrainU(ll, uRelief, uReliefExag, uDrain) + a + uLift;' : ''}
+        return a + uLift;
+      }
       void main(){ mat4 mvp = projectionMatrix*modelViewMatrix;
-        vec4 a = mvp*vec4(earthProject(pa.xy, hh(pa.z), uMorph),1.), b = mvp*vec4(earthProject(pb.xy, hh(pb.z), uMorph),1.);
+        vec4 a = mvp*vec4(earthProject(pa.xy, hh(pa.xy, pa.z), uMorph),1.), b = mvp*vec4(earthProject(pb.xy, hh(pb.xy, pb.z), uMorph),1.);
         vec4 p = meta.x < .5 ? a : b; vC = col; vT = meta.zw; vS = meta.y;
         if (a.w < .02 || b.w < .02) { gl_Position = vec4(2.,2.,2.,1.); return; }
         vec2 d = (b.xy/b.w - a.xy/a.w)*uRes; d = length(d) < 1e-4 ? vec2(1.,0.) : normalize(d);
@@ -135,7 +143,9 @@ function onCity(i: Live): boolean { for (let k = 0; k < cityX.length; k++) { con
 function hits(list: Live[], i: Live, n: number): boolean { for (let j = 0; j < n; j++) { const o = list[j]!; if (o.on && Math.abs(o.sy - i.sy) < 23 && o.sx < i.sx + i.w && i.sx < o.sx + o.w) return true; } return false; }
 /** Writes pixels into the module vector P; false when off-screen or facing away. */
 function toScreen(ctx: EngineContext, lat: number, lon: number, alt: number, under: boolean, w: number, h: number): boolean {
-  ctx.project(lat, lon, alt, P); ctx.project(lat, lon, alt + 1, N).sub(P);
+  const s = ctx.settings();
+  const baseAlt = under ? alt : alt < 1.5 ? terrainHeightUnits(ctx.elevation(lat, lon), s.drainWater, s.flightExag) + alt : alt;
+  ctx.project(lat, lon, baseAlt, P); ctx.project(lat, lon, baseAlt + 1, N).sub(P);
   ctx.world.localToWorld(P); N.transformDirection(ctx.world.matrixWorld); Q.copy(ctx.camera.position).sub(P);
   const facing = N.dot(Q) * (under ? -1 : 1) > 0; P.project(ctx.camera);
   const ok = facing && P.z < 1 && Math.abs(P.x) < 1 && Math.abs(P.y) < 1; P.set((P.x * 0.5 + 0.5) * w, (-P.y * 0.5 + 0.5) * h, 0); return ok;
@@ -152,15 +162,21 @@ export function pickNearest(ray: Raycaster, ctx: EngineContext, kind: Selection[
 }
 export interface Dots { mesh: Mesh; material: ShaderMaterial; set(i: number, lat: number, lon: number, alt: number): void; dispose(): void }
 /** Camera-facing glowing discs/rings with constant pixel size. */
-export function createDots(items: { lat: number; lon: number; alt: number; color: [number, number, number]; px: number }[], shared: SharedUniforms, ring = false): Dots {
+export function createDots(items: { lat: number; lon: number; alt: number; color: [number, number, number]; px: number }[], shared: SharedUniforms, ring = false, relief?: Texture): Dots {
   const n = items.length, L = new Float32Array(n * 12), Cn = new Float32Array(n * 12), C = new Float32Array(n * 12), I = new Uint32Array(n * 6);
   const set = (i: number, lat: number, lon: number, alt: number): void => { for (let k = 0; k < 4; k++) { const o = (i * 4 + k) * 3; L[o] = lat; L[o + 1] = lon; L[o + 2] = alt; } };
   items.forEach((it, i) => { set(i, it.lat, it.lon, it.alt); for (let k = 0; k < 4; k++) { const o = (i * 4 + k) * 3; Cn[o] = k & 1 ? 1 : -1; Cn[o + 1] = k >> 1 ? 1 : -1; Cn[o + 2] = it.px; C.set(it.color, o); } const v = i * 4; I.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6); });
   const geo = new BufferGeometry(), la = new BufferAttribute(L, 3); la.setUsage(DynamicDrawUsage);
   geo.setAttribute('pa', la); geo.setAttribute('corner', new BufferAttribute(Cn, 3)); geo.setAttribute('col', new BufferAttribute(C, 3)); geo.setIndex(new BufferAttribute(I, 1));
-  const material = new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, uniforms: { ...shared, uRes: { value: [1280, 800] }, uRing: { value: ring ? 1 : 0 } },
-    vertexShader: `attribute vec3 pa, corner, col; uniform float uMorph; uniform vec2 uRes; varying vec2 vQ; varying vec3 vC; varying float vL; ${PROJECTION_GLSL}
-      void main(){ vec4 p = projectionMatrix*modelViewMatrix*vec4(earthProject(pa.xy, pa.z, uMorph),1.); vQ = corner.xy; vC = col; vL = pa.y; p.xy += corner.xy*corner.z*2./uRes*p.w; gl_Position = p; }`,
+  const hasRelief = !!relief;
+  const material = new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, uniforms: { ...shared, uRes: { value: [1280, 800] }, uRing: { value: ring ? 1 : 0 }, ...(hasRelief ? { uRelief: { value: relief } } : {}) },
+    vertexShader: `attribute vec3 pa, corner, col; uniform float uMorph, uReliefExag, uDrain; uniform vec2 uRes; varying vec2 vQ; varying vec3 vC; varying float vL;
+      ${PROJECTION_GLSL}
+      ${hasRelief ? `uniform sampler2D uRelief; ${TERRAIN_HEIGHT_GLSL}` : ''}
+      void main(){
+        float h = pa.z;
+        ${hasRelief ? 'if (pa.z >= 0.0) h = overlayTerrainU(pa.xy, uRelief, uReliefExag, uDrain) + pa.z;' : ''}
+        vec4 p = projectionMatrix*modelViewMatrix*vec4(earthProject(pa.xy, h, uMorph),1.); vQ = corner.xy; vC = col; vL = pa.y; p.xy += corner.xy*corner.z*2./uRes*p.w; gl_Position = p; }`,
     fragmentShader: `uniform float uTime, uRing; varying vec2 vQ; varying vec3 vC; varying float vL;
       void main(){ float r = length(vQ); float core = 1.-smoothstep(.28,.4,r); float a = core + (1.-smoothstep(.3,1.,r))*.35;
         if (uRing > .5) { float k = fract(uTime*.5 + vL*.37); a = core + (1.-smoothstep(.05,.16,abs(r-k)))*(1.-k); }

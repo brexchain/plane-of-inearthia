@@ -12,8 +12,8 @@ export function createYachtRoutes(): EngineModule {
   const build = (ctx: EngineContext): void => {
     for (const y of YACHT_VOYAGES) paths.push(smoothPath(y.track, 8));
     trackPts = YACHT_VOYAGES.flatMap((y, i) => paths[i]!.filter((_, k) => k % 6 === 3).map((p) => ({ id: y.id, label: y.title, lat: p.lat, lon: p.lon, alt: 0.4 })));
-    rib = createRibbons(YACHT_VOYAGES.map((y, i) => ({ points: paths[i]!, alt: 0.4, color: rgb(y.color), phase: i * 0.3 })), ctx.uniforms, { widthPx: 2.6, opacity: 0.75, dash: 60 });
-    dots = createDots(YACHT_VOYAGES.map((y) => ({ lat: 0, lon: 0, alt: 0.5, color: rgb(y.color), px: 9 })), ctx.uniforms); ctx.world.add(rib.mesh, dots.mesh);
+    rib = createRibbons(YACHT_VOYAGES.map((y, i) => ({ points: paths[i]!, alt: 0.4, color: rgb(y.color), phase: i * 0.3 })), ctx.uniforms, { widthPx: 2.8, opacity: 0.82, dash: 60, relief: ctx.textures.relief });
+    dots = createDots(YACHT_VOYAGES.map((y) => ({ lat: 0, lon: 0, alt: 0.5, color: rgb(y.color), px: 10 })), ctx.uniforms, false, ctx.textures.relief); ctx.world.add(rib.mesh, dots.mesh);
     labels = new LabelSet(ctx, 'yacht', YACHT_VOYAGES.map((y, i) => ({ id: y.id, lat: 0, lon: 0, alt: 0.5, text: `⛵ ${y.boat} · ${y.finished.slice(0, 4)}`, priority: 9 - i })), (l) => { const p = pos.find((x) => x.id === l.id)!; ctx.select({ kind: 'yacht', id: p.id, label: p.label, lat: p.lat, lon: p.lon }); });
   };
   return {

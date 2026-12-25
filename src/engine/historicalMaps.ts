@@ -4,7 +4,8 @@ import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import { HISTORICAL_MAP_INFO, RECONSTRUCTION_NOTE } from '../data/historicalMapInfo';
 import type { EngineContext, EngineModule, HistoricalMapId } from '../types/earth';
-import { KM_PER_UNIT, PROJECTION_GLSL, RAD, RELIEF_EXAGGERATION } from './projection';
+import { PROJECTION_GLSL, RAD } from './projection';
+import { TERRAIN_HEIGHT_GLSL } from './riverFlow';
 
 type Pt = readonly [number, number]; type Ring = Pt[]; type Shape = Ring[];
 const W = 2048, H = 1024;
@@ -114,9 +115,9 @@ export function createHistoricalMaps(): EngineModule {
     for (let y = 0, i = 0; y <= ny; y++) for (let x = 0; x <= nx; x++) { ll[i++] = 90 - (y / ny) * 180; ll[i++] = -180 + (x / nx) * 360; }
     for (let y = 0, i = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const a = y * (nx + 1) + x, b = a + nx + 1; ix[i++] = a; ix[i++] = b; ix[i++] = a + 1; ix[i++] = b; ix[i++] = b + 1; ix[i++] = a + 1; }
     const geo = new BufferGeometry(); geo.setAttribute('ll', new BufferAttribute(ll, 2)); geo.setIndex(new BufferAttribute(ix, 1));
-    const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, side: DoubleSide,
-      uniforms: { ...ctx.uniforms, uRelief: { value: ctx.textures.relief }, map: { value: null }, uOp: { value: 0.7 }, uExag: { value: RELIEF_EXAGGERATION / 1000 / KM_PER_UNIT } },
-      vertexShader: `attribute vec2 ll; uniform float uMorph,uExag; uniform sampler2D uRelief; varying vec2 vU; ${PROJECTION_GLSL} void main(){ vU=vec2((ll.y+180.)/360.,(ll.x+90.)/180.); float r=texture2D(uRelief,vU).r; gl_Position=projectionMatrix*modelViewMatrix*vec4(earthProject(ll, r*r*8849.*uExag+.09, uMorph),1.); }`,
+    const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, side: DoubleSide,
+      uniforms: { ...ctx.uniforms, uRelief: { value: ctx.textures.relief }, map: { value: null }, uOp: { value: 0.7 } },
+      vertexShader: `attribute vec2 ll; uniform float uMorph,uReliefExag,uDrain; uniform sampler2D uRelief; varying vec2 vU; ${PROJECTION_GLSL} ${TERRAIN_HEIGHT_GLSL} void main(){ vU=vec2((ll.y+180.)/360.,(ll.x+90.)/180.); float h=overlayTerrainU(ll,uRelief,uReliefExag,uDrain)+.28; gl_Position=projectionMatrix*modelViewMatrix*vec4(earthProject(ll, h, uMorph),1.); }`,
       fragmentShader: `uniform sampler2D map,uRelief; uniform float uOp; varying vec2 vU; void main(){ if(!gl_FrontFacing) discard; vec4 t=texture2D(map,vU); float s=texture2D(uRelief,vU).b; gl_FragColor=vec4(t.rgb*(.86+.28*s),t.a*uOp);
         #include <colorspace_fragment>
       }` }));
@@ -131,7 +132,12 @@ export function createHistoricalMaps(): EngineModule {
   return {
     id: 'historicalMaps', init() {},
     onSettings(s, ctx) {
-      want = s.historicalMap; if (!want) return;
+      want = s.historicalMap;
+      if (!want) {
+        if (mesh) mesh.visible = false;
+        if (caption) caption.style.display = 'none';
+        return;
+      }
       mesh ??= build(ctx);
       if (!caption) { caption = document.createElement('div'); caption.dataset['testid'] = 'historical-map-caption'; caption.className = 'absolute left-2 bottom-24 max-w-[240px] rounded-lg border border-amber-200/20 bg-slate-950/75 px-2 py-1.5 text-[11px] leading-snug text-amber-50/90'; caption.style.display = 'none'; ctx.labels.append(caption); }
       mesh.material.uniforms['uOp']!.value = s.historicalMapOpacity; if (shown !== want) show(want, ctx);

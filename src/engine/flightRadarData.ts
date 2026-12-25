@@ -50,6 +50,13 @@ export function terrainHeightUnits(elevM: number, drainWater: boolean, exag: num
 }
 
 /**
+ * Scale factor matching spatial-averaged DEM mountain heights (where Mount Everest averages ~5,093–5,814 m
+ * on the 20 km grid vs 8,849 m true summit), so commercial jets at FL350–FL390 fly at their true
+ * relative proportion (~15–28% higher than Himalayan peaks) instead of towering above them.
+ */
+export const DEM_PEAK_SCALE = 0.58;
+
+/**
  * Radar plane altitude and ground stem anchor in world units scaled by exaggeration.
  * Keeps every aircraft at its true relative height above the exaggerated ground (never clipping
  * through mountains) while dropping its stem down to the exact surface (including drained trenches).
@@ -60,9 +67,10 @@ export function flightRenderAltUnits(
   drainWater: boolean,
   exag: number,
   minClearanceU = 0.012,
+  terrainPeakScale = 1,
 ): { planeU: number; groundU: number } {
   const groundU = terrainHeightUnits(groundElevM, drainWater, exag);
-  const mslPlaneU = flightHeightUnits(altM, exag);
+  const mslPlaneU = flightHeightUnits(altM * terrainPeakScale, exag);
   const landSurfaceU = terrainHeightUnits(Math.max(0, groundElevM), drainWater, exag);
   const planeU = Math.max(landSurfaceU + minClearanceU, mslPlaneU);
   return { planeU, groundU };

@@ -18,7 +18,7 @@ import type { LighthouseModule } from './lighthouse';
 import { LodLabelOverlay } from './lodLabels';
 import { createModules } from './modules';
 import { PathLayer } from './pathLines';
-import { DEG, DISK_R, GLOBE_R, RAD, clamp, destination, flatChordKm, greatCircleKm, interpolateGreatCircle, normalAt, projectTo, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
+import { DEG, DISK_R, GLOBE_R, KM_PER_UNIT, RAD, clamp, destination, flatChordKm, greatCircleKm, interpolateGreatCircle, normalAt, projectTo, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
 import { createRaceGame } from './raceGame';
 import { createSkyBodies } from './skyBodies';
 import { computeVehicleLod } from './vehicleLod';
@@ -26,8 +26,8 @@ import { computeVehicleLod } from './vehicleLod';
 const SNAP_MS = 125;
 const HOME_DIST = 238, GLOBE_DIST = 62, FAR_EYE_M = 1e8;
 const START_VIEW: LatLon = { lat: 21.4, lon: -36.6 };
-/** Map/HUD layers that would clutter the inside views. Note: showFlights stays enabled in Free Flight so live radar traffic appears in-game. */
-const SIM_MASK: Partial<EngineSettings> = { magneticPreset: null, analemma: 'off', dome: 'off', showSunClock: false, showTimeZones: false, showCities: false, showPeaks: false, showRivers: false, showWildlife: false, showHistoryNames: false, historicalMap: null, showAntarctica: false, showLidarSites: false, showPyramids: false, showDisasters: false, showYachts: false, showCables: false, showIss: false, showBathymetryFlow: false, showKobayashi: false, rulerActive: false, flip: 'none', terrainMode: 'terrain' };
+/** Map/HUD layers that would clutter the inside views. Note: showFlights, showCities, showRivers, showPeaks, showBorders, showGraticule, showPyramids, showLidarSites, and showVolcanoes stay active in Free Flight. */
+const SIM_MASK: Partial<EngineSettings> = { magneticPreset: null, analemma: 'off', dome: 'off', showSunClock: false, showTimeZones: false, showWildlife: false, showHistoryNames: false, historicalMap: null, showAntarctica: false, showDisasters: false, showYachts: false, showCables: false, showIss: false, showBathymetryFlow: false, showKobayashi: false, rulerActive: false, flip: 'none', terrainMode: 'terrain' };
 const EYE_MASK: Partial<EngineSettings> = { showSunClock: false, showTimeZones: false, historicalMap: null, magneticPreset: null, analemma: 'off', flip: 'none' };
 /** Observer height above the relief in world units. Low heights share the 32× relief exaggeration; above 35 km it is compressed logarithmically. */
 export function eyeUnits(m: number): number { return m <= 35000 ? 0.012 + reliefUnits(m) : 0.012 + reliefUnits(35000) + Math.log10(m / 35000) * 2.4; }
@@ -44,7 +44,7 @@ export class EarthEngine implements IEarthEngine {
   private paths!: PathLayer; private eff: Readonly<EngineSettings> = DEFAULT_SETTINGS;
   private readonly renderer: WebGLRenderer; private readonly scene = new Scene(); private readonly world = new Group();
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 4000); private readonly labels: HTMLDivElement;
-  private readonly uniforms: SharedUniforms = { uMorph: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new Vector3(0, 0, 1) } };
+  private readonly uniforms: SharedUniforms = { uMorph: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new Vector3(0, 0, 1) }, uReliefExag: { value: terrainSyncExag(DEFAULT_SETTINGS.flightExag) / 1000 / KM_PER_UNIT }, uDrain: { value: DEFAULT_SETTINGS.drainWater ? 1 : 0 } };
   private readonly ctx: EngineContext; private s: EngineSettings = { ...DEFAULT_SETTINGS };
   private readonly subs = new Set<(s: EngineSnapshot) => void>(); private snap: EngineSnapshot;
   private mode: AppMode = 'explore'; private ready = false; private loadProgress = 0;
@@ -96,7 +96,7 @@ export class EarthEngine implements IEarthEngine {
       setWaveTimeSec: (sec) => this.radarMod.setWaveTimeSec(sec),
       setWavePaused: (p) => this.radarMod.setWavePaused(p),
       setActiveHub: (iata) => this.radarMod.setActiveHub(iata),
-      setFollowing: (id) => { this.radarMod.setFollowing(id); this.dirty = true; },
+      setFollowing: (id) => { this.radarMod.setFollowing(id); this.emitSnapshot(); },
       search: (q, opts) => this.radarMod.search(q, opts),
       getFlight: (id) => this.radarMod.getFlight(id),
       focusFlight: (id) => {
@@ -125,7 +125,7 @@ export class EarthEngine implements IEarthEngine {
     };
     this.surface = createEarthSurface(textures, this.uniforms, isMobile, this.isSoftwareGl); this.world.add(this.surface.mesh); this.paths = new PathLayer(this.ctx); this.eff = this.s;
     this.lodLabels = new LodLabelOverlay(this.labels);
-    void createBorders(this.uniforms, isMobile).then((b) => { if (!this.disposed) { this.borders = b; this.world.add(b); this.applySettings(); } });
+    void createBorders(this.uniforms, textures.relief, isMobile).then((b) => { if (!this.disposed) { this.borders = b; this.world.add(b); this.applySettings(); } });
     for (const m of [...this.modules, this.flightSim, this.raceSim]) { m.init(this.ctx); m.onSettings?.(this.s, this.ctx); }
     this.snap = this.buildSnapshot();
     this.bindInput();
@@ -136,6 +136,13 @@ export class EarthEngine implements IEarthEngine {
   // ── public API
   subscribe(cb: (s: EngineSnapshot) => void): () => void { this.subs.add(cb); cb(this.snap); return () => { this.subs.delete(cb); }; }
   getSnapshot(): EngineSnapshot { return (this.snap = this.buildSnapshot()); }
+  private emitSnapshot(): void {
+    if (this.disposed) return;
+    this.dirty = false;
+    this.lastSnap = performance.now();
+    this.snap = this.buildSnapshot();
+    for (const cb of this.subs) cb(this.snap);
+  }
   setSettings(p: Partial<EngineSettings>): void {
     const o = this.s; this.s = { ...o, ...p }; const s = this.s;
     if (s.projection !== o.projection) {
@@ -152,25 +159,39 @@ export class EarthEngine implements IEarthEngine {
         this.s = { ...s, projection: globe ? 'globe' : 'plane', viewMode: 'map', tiltDeg: globe ? 38 : 52 }; this.morphTarget = globe ? 1 : 0; this.pitch = 0; this.flyTo({ lat: 0, lon: b.lon }, { distance: globe ? 62 : 120 });
       }
     }
-    if (s.dome !== o.dome && s.dome !== 'off') { const st = DOME_STATIONS[s.dome]; if (st) this.setNpc(st); if (s.viewMode !== 'eye') this.flyTo(this.npc, { distance: 190 }); else this.aimEye(); }
+    if (s.dome !== o.dome && s.dome !== 'off') {
+      const st = DOME_STATIONS[s.dome];
+      if (st) this.setNpc(st);
+      if (s.viewMode !== 'eye') {
+        this.s = { ...this.s, projection: 'plane', tiltDeg: 52 };
+        this.morphTarget = 0;
+        this.pitch = 0;
+        this.flyTo(this.npc, { distance: 190 });
+      } else {
+        this.aimEye();
+      }
+    }
     this.applySettings();
   }
   private applySettings(): void {
     const s = this.s; this.eff = this.mode !== 'explore' ? { ...s, ...SIM_MASK } : s.viewMode === 'eye' ? { ...s, ...EYE_MASK } : s;
+    const syncExag = terrainSyncExag(this.eff.flightExag);
+    this.uniforms.uReliefExag.value = syncExag / 1000 / KM_PER_UNIT;
+    this.uniforms.uDrain.value = this.eff.drainWater ? 1.0 : 0.0;
     this.surface?.setMode(this.eff.terrainMode); this.surface?.setGraticule(this.eff.showGraticule);
-    this.surface?.setExaggeration(terrainSyncExag(this.eff.flightExag));
+    this.surface?.setExaggeration(syncExag);
     this.surface?.setDrainWater(this.eff.drainWater);
     this.surface?.setShadingStyle(this.eff.shadingStyle);
     this.surface?.setContours(this.eff.reliefContours);
     this.surface?.setHachures(this.eff.reliefHachures);
-    if (this.borders) this.borders.visible = this.eff.showBorders && this.mode === 'explore' && (s.viewMode === 'map' || s.eyeAltitudeM > 200000);
+    if (this.borders) this.borders.visible = this.eff.showBorders && (this.mode === 'explore' || this.mode === 'flight') && (s.viewMode === 'map' || this.mode === 'flight' || s.eyeAltitudeM > 200000);
     for (const m of this.modules) m.onSettings?.(this.eff, this.ctx);
-    this.dirty = true;
+    this.emitSnapshot();
   }
-  setTime(ms: number): void { this.time = ms; this.dirty = true; } now(): void { this.savedTime = null; this.setTime(Date.now()); this.speed = 1; this.playing = false; }
+  setTime(ms: number): void { this.time = ms; this.emitSnapshot(); } now(): void { this.savedTime = null; this.setTime(Date.now()); this.speed = 1; this.playing = false; this.emitSnapshot(); }
   shiftHours(h: number): void { this.setTime(this.time + h * 3600000); }
-  setPlaying(p: boolean): void { this.playing = p; this.dirty = true; } setSpeed(s: number): void { this.speed = s; this.dirty = true; }
-  setNpc(p: LatLon): void { this.npc = { lat: clamp(p.lat, -89.9, 89.9), lon: wrapLon(p.lon) }; this.dirty = true; }
+  setPlaying(p: boolean): void { this.playing = p; this.emitSnapshot(); } setSpeed(s: number): void { this.speed = s; this.emitSnapshot(); }
+  setNpc(p: LatLon): void { this.npc = { lat: clamp(p.lat, -89.9, 89.9), lon: wrapLon(p.lon) }; this.emitSnapshot(); }
   flyTo(p: LatLon, o: { distance?: number; durationMs?: number; tiltDeg?: number; azDeg?: number } = {}): void {
     const d1 = o.distance ?? 34, home = p.lat > 89.9;
     let a1 = o.azDeg !== undefined ? o.azDeg : home ? 0 : p.lon;
@@ -178,7 +199,7 @@ export class EarthEngine implements IEarthEngine {
     if (o.tiltDeg !== undefined) {
       this.s = { ...this.s, tiltDeg: clamp(o.tiltDeg, 0, 85) };
       this.pitch = 0;
-      this.dirty = true;
+      this.emitSnapshot();
     }
     this.fly = { from: { lat: Math.min(this.focus.lat, 89.99), lon: this.focus.lon }, to: { lat: Math.max(p.lat, -89), lon: p.lon }, d0: this.dist, d1, az0: this.az, az1: a1, t: 0, dur: Math.max(0.001, (o.durationMs ?? 1600) / 1000) };
   }
@@ -191,13 +212,13 @@ export class EarthEngine implements IEarthEngine {
   resetView(): void { this.pitch = this.camera.aspect < 1 ? -12 : 0; if (this.s.viewMode === 'eye') { this.aimEye(); return; } if (this.morphTarget === 1) this.flyTo({ ...START_VIEW }, { distance: GLOBE_DIST, tiltDeg: 52, azDeg: START_VIEW.lon }); else this.flyTo({ lat: 90, lon: 0 }, { distance: HOME_DIST }); }
   /** Point the observer at whichever body is up, sun first. */
   private aimEye(): void { const a = altAz(this.npc, subSolar(this.time)), m = altAz(this.npc, subLunar(this.time)), t = a.altitude > -8 ? a : m.altitude > 0 ? m : null; this.eyeYaw = t ? t.azimuth : 0; this.eyePitch = t ? clamp(t.altitude - 30, 9, 58) : 12; this.eyeFov = 75; }
-  select(x: Selection | null): void { this.selection = x; this.dirty = true; }
-  addRulerPoint(p: LatLon): void { this.ruler = [...this.ruler, p]; this.dirty = true; } clearRuler(): void { this.ruler = []; this.dirty = true; }
-  setRoute(p: (LatLon & { name: string })[] | null): void { this.route = p && p.length > 1 ? { points: p, flying: false, progress: 0 } : null; this.dirty = true; }
-  flyRoute(on: boolean): void { if (this.route) this.route.flying = on; this.dirty = true; }
-  startFlight(x: FlightStart): void { if (this.raceSim.active) this.raceSim.stop(this.ctx); this.mode = 'flight'; this.applySettings(); this.flightSim.start(x, this.ctx); this.dirty = true; }
+  select(x: Selection | null): void { this.selection = x; this.emitSnapshot(); }
+  addRulerPoint(p: LatLon): void { this.ruler = [...this.ruler, p]; this.emitSnapshot(); } clearRuler(): void { this.ruler = []; this.emitSnapshot(); }
+  setRoute(p: (LatLon & { name: string })[] | null): void { this.route = p && p.length > 1 ? { points: p, flying: false, progress: 0 } : null; this.emitSnapshot(); }
+  flyRoute(on: boolean): void { if (this.route) this.route.flying = on; this.emitSnapshot(); }
+  startFlight(x: FlightStart): void { if (this.raceSim.active) this.raceSim.stop(this.ctx); this.mode = 'flight'; this.applySettings(); this.flightSim.start(x, this.ctx); this.emitSnapshot(); }
   stopFlight(): void { if (this.flightSim.active) this.flightSim.stop(this.ctx); this.mode = 'explore'; this.resetCam(); }
-  startRace(x: RaceStart): void { if (this.flightSim.active) this.flightSim.stop(this.ctx); this.mode = 'race'; this.applySettings(); this.raceSim.start(x, this.ctx); this.dirty = true; }
+  startRace(x: RaceStart): void { if (this.flightSim.active) this.flightSim.stop(this.ctx); this.mode = 'race'; this.applySettings(); this.raceSim.start(x, this.ctx); this.emitSnapshot(); }
   stopRace(): void { if (this.raceSim.active) this.raceSim.stop(this.ctx); this.mode = 'explore'; this.resetCam(); }
   setControls(c: Partial<ControlInput>): void { this.sim()?.setControls(c); }
   setGyro(g: { steer: number; pitch: number } | null): void { this.sim()?.setGyro(g); }
@@ -409,7 +430,7 @@ export class EarthEngine implements IEarthEngine {
       npc: { ...this.npc, elevationM: elevationM(this.npc.lat, this.npc.lon), headingDeg: this.npcHeading }, cameraHeadingDeg: eye ? this.eyeYaw : (((this.focus.lon - this.az) % 360) + 360) % 360, cameraDistance: this.dist, cameraFocus: { lat: this.focus.lat, lon: this.focus.lon }, cameraAzDeg: this.az, sky: this.sky(), selection: this.selection,
       ruler: { points: this.ruler, greatCircleKm: sum(this.ruler, greatCircleKm), flatChordKm: sum(this.ruler, flatChordKm) },
       route: this.route && { ...this.route, greatCircleKm: sum(this.route.points, greatCircleKm), flatChordKm: sum(this.route.points, flatChordKm) },
-      kobayashiLabelsVisible: this.s.showKobayashi && (this.npc.lat <= -60 || this.selection?.kind === 'kobayashi'),
+      kobayashiLabelsVisible: this.s.showKobayashi && this.morph < 0.02 && (this.npc.lat <= -60 || this.selection?.kind === 'kobayashi'),
       radar: this.radarMod.getSnapshot(),
       vehicleLod: this.vehicleLod,
       flight: this.flightSim.active ? this.flightSim.snapshot() : null, race: this.raceSim.active ? this.raceSim.snapshot() : null };

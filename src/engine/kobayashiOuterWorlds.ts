@@ -18,8 +18,20 @@ export function createKobayashiOuterWorlds(): EngineModule {
       });
     },
     update(_dt, ctx) {
-      root.visible = ctx.settings().showKobayashi && ctx.morph() < 0.02 && ctx.mode() === 'explore' && ctx.settings().viewMode === 'map'; const v = root.visible && (ctx.npc().lat <= -60 || ctx.selection()?.kind === 'kobayashi');
-      mat.opacity += ((v ? 0.95 : 0.12) - mat.opacity) * 0.08; halo.opacity = mat.opacity * 0.4; if (v !== was) { was = v; labels.showAll(v); labels.update('world'); } if (v) labels.update('world');
+      const enabled = ctx.settings().showKobayashi && ctx.mode() === 'explore' && ctx.settings().viewMode === 'map';
+      const plane = ctx.morph() < 0.02;
+      const v = enabled && plane;
+      root.visible = v;
+      if (v) {
+        KOBAYASHI_LANDS.forEach((k, i) => {
+          const it = labels.items[i]!;
+          it.pos.set(Math.sin(k.lon * RAD) * k.radius, 5, Math.cos(k.lon * RAD) * k.radius);
+        });
+      }
+      mat.opacity += ((v ? 0.88 : 0.0) - mat.opacity) * 0.14;
+      halo.opacity = mat.opacity * 0.42;
+      if (v !== was) { was = v; labels.showAll(v); labels.update('world'); }
+      if (v) labels.update('world');
     },
     pick(ray, ctx) {
       if (!root.visible || !was) return null; let best = -1, bd = Infinity; const o = ray.ray.origin, d = ray.ray.direction, t = -o.y / d.y; if (t < 0 || ctx.settings().flip !== 'none') return null; w.copy(o).addScaledVector(d, t);

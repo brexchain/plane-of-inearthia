@@ -8,6 +8,7 @@ import { FLIGHT_ROUTES } from '../../src/data/flights.ts';
 import { DISASTERS, parseUsgs } from '../../src/data/disasters.ts';
 import { SUBSEA_CABLES } from '../../src/data/subseaCables.ts';
 import { YACHT_VOYAGES } from '../../src/data/yachts.ts';
+import { HISTORICAL_NAMES } from '../../src/data/historicalNames.ts';
 import { greatCircleKm } from '../../src/engine/projection.ts';
 
 const t0 = Date.UTC(2026, 11, 24);
@@ -49,4 +50,16 @@ test('flight simulation and data sanity', () => {
 test('USGS parsing skips malformed features', () => {
   const q = parseUsgs({ features: [{ id: 'us1', properties: { mag: 5.1, place: 'X', time: t0, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1', tsunami: 0 }, geometry: { coordinates: [10, 20, 33] } }, { id: 'bad' }, null] });
   assert.equal(q.length, 1); assert.equal(q[0]!.lat, 20); assert.equal(q[0]!.depthKm, 33); assert.deepEqual(parseUsgs('nope'), []);
+});
+
+test('historical names include major classical cities and civilizations with valid coordinates', () => {
+  const ids = new Set(HISTORICAL_NAMES.map((x) => x.id));
+  assert.equal(ids.size, HISTORICAL_NAMES.length);
+  for (const required of ['rome', 'athens', 'jerusalem', 'babylon', 'cairo-memphis', 'egypt', 'greece', 'italy', 'germany', 'china', 'india']) {
+    assert.ok(ids.has(required), `missing classical place: ${required}`);
+  }
+  for (const item of HISTORICAL_NAMES) {
+    assert.ok(item.lat >= -90 && item.lat <= 90 && item.lon >= -180 && item.lon <= 180, item.id);
+    assert.ok(item.antique.length > 0 && item.timeline.length >= 2, item.id);
+  }
 });

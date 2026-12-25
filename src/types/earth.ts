@@ -72,6 +72,8 @@ export interface EngineSettings {
   showCables: boolean;
   showIss: boolean;
   showBathymetryFlow: boolean;
+  /** Global active/dormant volcanoes, calderas, and the Pacific Ring of Fire belt. */
+  showVolcanoes: boolean;
   /** Drain all oceans, inland seas, and lakes to expose pure topography and seabed. */
   drainWater: boolean;
   /** Controls Earth terrain mesh triangle density. Auto scales with active vehicle speed & zoom. */
@@ -94,11 +96,11 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   showHistoryNames: false, historicalMap: null, historicalMapOpacity: 0.7, showAntarctica: false, showLidarSites: false, showPyramids: false,
   showClouds: false, showDisasters: false, showFlights: false, flightMode: 'day24h', flightExag: 100, flightWaveSpeed: 60, flightShowArcs: true,
   showYachts: false, showCables: false, showIss: false,
-  showBathymetryFlow: false, drainWater: true, reliefDetail: 'auto', shadingStyle: 'eduardWarm', reliefContours: true, reliefHachures: true, showKobayashi: true, rulerActive: false,
+  showBathymetryFlow: false, showVolcanoes: false, drainWater: true, reliefDetail: 'auto', shadingStyle: 'eduardWarm', reliefContours: true, reliefHachures: true, showKobayashi: false, rulerActive: false,
 };
 
 // ───────── selection (what a detail card shows)
-export const SELECTION_KINDS = ['place', 'peak', 'river', 'wildlife', 'antarctica', 'history', 'kobayashi', 'lidar', 'pyramid', 'disaster', 'flight', 'yacht', 'cable', 'iss', 'cern', 'moon', 'point'] as const;
+export const SELECTION_KINDS = ['place', 'peak', 'river', 'wildlife', 'antarctica', 'history', 'kobayashi', 'lidar', 'pyramid', 'volcano', 'disaster', 'flight', 'yacht', 'cable', 'iss', 'cern', 'moon', 'point'] as const;
 export type SelectionKind = (typeof SELECTION_KINDS)[number];
 /** id refers to the matching dataset in src/data. 'point' is a bare map tap. */
 export interface Selection extends LatLon { kind: SelectionKind; id: string; label: string }
@@ -278,7 +280,7 @@ export interface IFlightSim {
 export interface IRaceSim { setCamera(c: RaceCamera): void; cycleCamera(): void; setPaused(p: boolean): void; restart(): void }
 
 // ───────── engine internals: what modules get
-export interface SharedUniforms { uMorph: { value: number }; uTime: { value: number }; uSunDir: { value: Vector3 } }
+export interface SharedUniforms { uMorph: { value: number }; uTime: { value: number }; uSunDir: { value: Vector3 }; uReliefExag: { value: number }; uDrain: { value: number } }
 /** Passed to every module. World units: 1 unit = KM_PER_UNIT km (see engine/projection.ts). */
 export interface EngineContext {
   scene: Scene;

@@ -34,6 +34,7 @@ export interface ShareViewState {
   showFlights: boolean;
   showPeaks: boolean;
   showCities: boolean;
+  showVolcanoes?: boolean;
   playing: boolean;
   timeMs?: number;
 }
@@ -85,6 +86,7 @@ export function encodeShareHash(state: ShareViewState): string {
   if (state.showFlights) params.set('fl', '1');
   if (state.showPeaks) params.set('pk', '1');
   if (!state.showCities) params.set('ct', '0');
+  if (state.showVolcanoes) params.set('vf', '1');
   params.set('pl', state.playing ? '1' : '0');
   if (typeof state.timeMs === 'number' && Number.isFinite(state.timeMs)) {
     params.set('utc', Math.round(state.timeMs).toString());
@@ -137,6 +139,7 @@ export function decodeShareHash(hash: string): ShareViewState | null {
   const showFlights = boolParam(params, 'fl') ?? false;
   const showPeaks = boolParam(params, 'pk') ?? false;
   const showCities = boolParam(params, 'ct') ?? true;
+  const showVolcanoes = boolParam(params, 'vf') ?? false;
   const playing = boolParam(params, 'pl') ?? false;
 
   const validUtc = utc !== null && utc >= Date.UTC(1900, 0, 1) && utc <= Date.UTC(2200, 0, 1)
@@ -161,6 +164,7 @@ export function decodeShareHash(hash: string): ShareViewState | null {
     showFlights,
     showPeaks,
     showCities,
+    showVolcanoes,
     playing,
     timeMs: validUtc,
   };
@@ -198,6 +202,7 @@ export function snapshotToShareState(
     showFlights: s.showFlights,
     showPeaks: s.showPeaks,
     showCities: s.showCities,
+    showVolcanoes: s.showVolcanoes,
     playing: snap.playing,
     timeMs: snap.timeMs,
   };
@@ -219,6 +224,7 @@ export function shareStateToSettings(state: ShareViewState): Partial<EngineSetti
     showFlights: state.showFlights,
     showPeaks: state.showPeaks,
     showCities: state.showCities,
+    ...(state.showVolcanoes !== undefined ? { showVolcanoes: state.showVolcanoes } : {}),
     tiltDeg: state.tiltDeg,
   };
 }

@@ -1,6 +1,7 @@
 /** 12-hour sun clock: a dial around the disk that turns with the sun. XII bright = local solar noon, XII dark = midnight; read it at your meridian. */
 import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
-import type { EngineModule } from '../types/earth';
+import type { EngineContext, EngineModule } from '../types/earth';
+import { terrainHeightUnits } from './flightRadarData';
 import { DISK_R, GLOBE_R, RAD } from './projection';
 const OUT = 114, IN = 101.5;
 function dial(): CanvasTexture {
@@ -16,13 +17,19 @@ function dial(): CanvasTexture {
 }
 export function createSolarClock(): EngineModule {
   const root = new Group(); let ring: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null, sunHand: Line, npcHand: Line;
-  const hand = (c: number): Line => { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, 1.2, 0, 0, 1.2, OUT]), 3)); const l = new Line(g, new LineBasicMaterial({ color: c, transparent: true, opacity: 0.85 })); l.frustumCulled = false; root.add(l); return l; };
-  const fit = (m: number): void => { root.scale.setScalar(1 + (( GLOBE_R * 1.12) / DISK_R - 1) * m); };
+  const hand = (c: number): Line => { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, 1.2, 0, 0, 1.2, OUT]), 3)); const l = new Line(g, new LineBasicMaterial({ color: c, transparent: true, opacity: 0.9 })); l.frustumCulled = false; l.renderOrder = 6; root.add(l); return l; };
+  const fit = (m: number, ctx: EngineContext): void => {
+    const s = ctx.settings();
+    const maxReliefU = terrainHeightUnits(7000, s.drainWater, s.flightExag);
+    const targetGlobeR = GLOBE_R + Math.max(8.5, maxReliefU + 2.5);
+    root.scale.setScalar(1 + (targetGlobeR / DISK_R - 1) * m);
+    root.position.y = (1 - m) * 0.7;
+  };
   return {
     id: 'solarClock', init(ctx) { ctx.world.add(root); root.visible = false; },
-    onSettings(s, ctx) { if (s.showSunClock && !ring) { ring = new Mesh(new PlaneGeometry(OUT * 2, OUT * 2), new MeshBasicMaterial({ map: dial(), transparent: true, side: DoubleSide, depthWrite: false })); ring.geometry.rotateX(-Math.PI / 2); root.add(ring); sunHand = hand(0xffc24d); npcHand = hand(0x5fd0ff); } root.visible = s.showSunClock; fit(ctx.morph()); },
-    onMorph(m) { fit(m); },
-    update(_dt, ctx) { if (!root.visible || !ring) return; ring.rotation.y = sunHand.rotation.y = ctx.sunPoint().lon * RAD; npcHand.rotation.y = ctx.npc().lon * RAD; sunHand.visible = npcHand.visible = ctx.morph() < 0.02; },
+    onSettings(s, ctx) { if (s.showSunClock && !ring) { ring = new Mesh(new PlaneGeometry(OUT * 2, OUT * 2), new MeshBasicMaterial({ map: dial(), transparent: true, side: DoubleSide, depthWrite: false })); ring.geometry.rotateX(-Math.PI / 2); ring.renderOrder = 5; root.add(ring); sunHand = hand(0xffc24d); npcHand = hand(0x5fd0ff); } root.visible = s.showSunClock; if (root.visible) fit(ctx.morph(), ctx); },
+    onMorph(m, ctx) { if (root.visible) fit(m, ctx); },
+    update(_dt, ctx) { if (!root.visible || !ring) return; fit(ctx.morph(), ctx); ring.rotation.y = sunHand.rotation.y = ctx.sunPoint().lon * RAD; npcHand.rotation.y = ctx.npc().lon * RAD; sunHand.visible = npcHand.visible = true; },
     dispose() { if (!ring) return; ring.material.map?.dispose(); ring.material.dispose(); ring.geometry.dispose(); for (const h of [sunHand, npcHand]) { h.geometry.dispose(); (h.material as LineBasicMaterial).dispose(); } },
   };
 }

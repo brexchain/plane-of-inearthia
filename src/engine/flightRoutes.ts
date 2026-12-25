@@ -14,7 +14,7 @@ import {
 } from 'three';
 import type { EngineContext, EngineModule, EngineSettings, LatLon, RadarAircraft, RadarLiveStatus, RadarMode, RadarSnapshot, Selection } from '../types/earth';
 import {
-  DAILY_FLIGHT_COUNT, DAY_FLIGHTS, DEFAULT_FLIGHT_EXAG, FLIGHT_EXAG_MAX, FLIGHT_EXAG_MIN,
+  DAILY_FLIGHT_COUNT, DAY_FLIGHTS, DEFAULT_FLIGHT_EXAG, DEM_PEAK_SCALE, FLIGHT_EXAG_MAX, FLIGHT_EXAG_MIN,
   HUB_BY_IATA, POLAR_LAT_DEG, SECONDS_PER_DAY,
   buildGreatCircleTrack, flightAltitudeAtProgress, flightRenderAltUnits,
   sampleDayFlight, searchRadarAircraft, slerpGreatCircle, slerpUnitVecs,
@@ -174,7 +174,7 @@ export function createFlightRoutes(): FlightRadarModule {
     scAttr.setUsage(DynamicDrawUsage);
     stemGeo.setAttribute('position', spAttr);
     stemGeo.setAttribute('color', scAttr);
-    const stemMat = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false });
+    const stemMat = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.26, depthWrite: false });
     stems = new LineSegments(stemGeo, stemMat);
     stems.name = 'radarStems';
     stems.frustumCulled = false;
@@ -238,8 +238,8 @@ export function createFlightRoutes(): FlightRadarModule {
         const pb = pts[i + 1]!;
         const ha = flightAltitudeAtProgress(i / n, f.distanceKm, f.cruiseAltM, f.from.elevM, f.to.elevM).altM;
         const hb = flightAltitudeAtProgress((i + 1) / n, f.distanceKm, f.cruiseAltM, f.from.elevM, f.to.elevM).altM;
-        const ua = flightRenderAltUnits(ha, ctx.elevation(pa.lat, pa.lon), drain, exag, 0.012).planeU;
-        const ub = flightRenderAltUnits(hb, ctx.elevation(pb.lat, pb.lon), drain, exag, 0.012).planeU;
+        const ua = flightRenderAltUnits(ha, ctx.elevation(pa.lat, pa.lon), drain, exag, 0.012, DEM_PEAK_SCALE).planeU;
+        const ub = flightRenderAltUnits(hb, ctx.elevation(pb.lat, pb.lon), drain, exag, 0.012, DEM_PEAK_SCALE).planeU;
         ctx.project(pa.lat, pa.lon, ua, _a);
         ctx.project(pb.lat, pb.lon, ub, _b);
         pArr[o] = _a.x; pArr[o + 1] = _a.y; pArr[o + 2] = _a.z;
@@ -286,7 +286,7 @@ export function createFlightRoutes(): FlightRadarModule {
       slerpGreatCircle(def.from, def.to, t, _tmpLL);
       const prof = flightAltitudeAtProgress(t, def.distanceKm, def.cruiseAltM, def.from.elevM, def.to.elevM);
       const gElev = ctx.elevation(_tmpLL.lat, _tmpLL.lon);
-      const { planeU, groundU } = flightRenderAltUnits(prof.altM, gElev, drain, exag, 0.015);
+      const { planeU, groundU } = flightRenderAltUnits(prof.altM, gElev, drain, exag, 0.015, DEM_PEAK_SCALE);
       ctx.project(_tmpLL.lat, _tmpLL.lon, planeU, _a);
       ctx.project(_tmpLL.lat, _tmpLL.lon, groundU + 0.015, _g);
       const o = i * 3;
@@ -459,7 +459,7 @@ export function createFlightRoutes(): FlightRadarModule {
         if (isSel) foundSel = { ...f };
 
         const gElev = ctx.elevation(f.lat, f.lon);
-        const { planeU: altU, groundU } = flightRenderAltUnits(f.altM, gElev, drain, exag, 0.012);
+        const { planeU: altU, groundU } = flightRenderAltUnits(f.altM, gElev, drain, exag, 0.012, DEM_PEAK_SCALE);
 
         ctx.project(f.lat, f.lon, altU, _a);
         ctx.project(f.lat, f.lon, groundU, _g);

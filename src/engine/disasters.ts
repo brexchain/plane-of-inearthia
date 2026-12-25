@@ -15,7 +15,7 @@ export function createDisasters(): EngineModule {
       const r = await fetch(FEED, { signal: ac.signal }); if (!r.ok) return; const q = parseUsgs(await r.json()); if (gone || !q.length) return;
       setLiveQuakes(q); live?.mesh.removeFromParent(); live?.dispose(); liveLabels?.dispose();
       livePts = q.map((d) => ({ id: d.id, label: `${d.magnitude} ${d.name}`, lat: d.lat, lon: d.lon, alt: 0.6 }));
-      live = createDots(q.map((d) => ({ lat: d.lat, lon: d.lon, alt: 0.6, color: [0.2, 1, 0.5], px: 6 + d.size })), ctx.uniforms, true); live.mesh.visible = on; ctx.world.add(live.mesh);
+      live = createDots(q.map((d) => ({ lat: d.lat, lon: d.lon, alt: 0.6, color: [0.2, 1, 0.5], px: 7 + d.size })), ctx.uniforms, true, ctx.textures.relief); live.mesh.visible = on; ctx.world.add(live.mesh);
       liveLabels = new LabelSet(ctx, 'disaster', q.slice(0, 8).map((d) => ({ id: d.id, lat: d.lat, lon: d.lon, alt: 0.6, text: `LIVE ${d.magnitude}`, className: 'text-emerald-300', priority: d.size })), (l) => { const e = livePts.find((x) => x.id === l.id); if (e) pick(ctx, e); });
     } catch { /* offline or blocked: the historic layer stays */ } finally { clearTimeout(t); }
   };
@@ -24,7 +24,7 @@ export function createDisasters(): EngineModule {
     onSettings(s, ctx) {
       if (s.showDisasters === on) return; on = s.showDisasters;
       if (on && !hist) {
-        hist = createDots(DISASTERS.map((d) => ({ lat: d.lat, lon: d.lon, alt: 0.6, color: COLOR[d.type], px: 8 + (d.size - 7) * 4 })), ctx.uniforms, true); ctx.world.add(hist.mesh);
+        hist = createDots(DISASTERS.map((d) => ({ lat: d.lat, lon: d.lon, alt: 0.6, color: COLOR[d.type], px: 9 + (d.size - 7) * 4 })), ctx.uniforms, true, ctx.textures.relief); ctx.world.add(hist.mesh);
         labels = new LabelSet(ctx, 'disaster', DISASTERS.map((d) => ({ id: d.id, lat: d.lat, lon: d.lon, alt: 0.6, text: `${ICON[d.type]} ${d.date.slice(0, 4)} · ${d.type === 'storm' ? d.name.split(' ').slice(0, 2).join(' ').replace(',', '') : d.magnitude}`, priority: d.size })), (l) => { const e = pts.find((x) => x.id === l.id); if (e) pick(ctx, e); });
       }
       if (hist) hist.mesh.visible = on; if (live) live.mesh.visible = on; if (on) void loadLive(ctx); else { labels?.hideAll(); liveLabels?.hideAll(); ac?.abort(); }

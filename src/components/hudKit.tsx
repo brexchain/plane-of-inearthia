@@ -1,5 +1,5 @@
 /** Shared HUD state and primitives (Agent 5). */
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSwipeAway } from '../hooks/useSwipeAway';
@@ -36,11 +36,15 @@ export function Btn({ on, tone, wide, className, children, ...p }: { on?: boolea
 export function CloseBtn({ onClick, label, testid, small }: { onClick: () => void; label: string; testid?: string; small?: boolean }) {
   return <button type="button" aria-label={label} data-testid={testid} onClick={onClick} className={cx('shrink-0 grid place-items-center rounded-lg bg-red-600 text-white hover:bg-red-500 cursor-pointer', small ? 'size-7' : 'size-8')}><X size={15} /></button>;
 }
-export function Toggle({ on, onChange, children, hint }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode; hint?: string }) {
+export function Toggle({ on, onChange, children, hint, testid }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode; hint?: string; testid?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} title={hint} onClick={() => onChange(!on)} className="flex w-full min-h-9 items-center justify-between gap-2 rounded-lg px-2 text-left text-[12px] text-slate-200 hover:bg-white/5 cursor-pointer">
+    <button type="button" role="switch" aria-checked={on} title={hint} data-testid={testid} onClick={() => onChange(!on)} className="flex w-full min-h-9 items-center justify-between gap-2 rounded-lg px-2 text-left text-[12px] text-slate-200 hover:bg-white/5 cursor-pointer">
       <span className="min-w-0">{children}</span>
-      <span className={cx('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-sky-500' : 'bg-white/15')}><span className={cx('absolute top-0.5 size-4 rounded-full bg-white transition-all', on ? 'left-[18px]' : 'left-0.5')} /></span>
+      <span className={cx('relative h-5 w-9 shrink-0 rounded-full border transition-colors', on ? 'border-sky-300/60 bg-sky-500' : 'border-white/10 bg-white/15')}>
+        <span className={cx('absolute top-0.5 grid size-3.5 place-items-center rounded-full bg-white text-sky-700 transition-all', on ? 'left-[18px]' : 'left-0.5')}>
+          {on && <Check size={10} strokeWidth={3} />}
+        </span>
+      </span>
     </button>
   );
 }

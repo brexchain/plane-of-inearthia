@@ -1,19 +1,60 @@
 /** Detail card for places, peaks, rivers, wildlife spots, pyramids, cables, Kobayashi map lore and bare map points. */
+import { Compass, Plane } from 'lucide-react';
+import { useState } from 'react';
+import { getAncientSiteDetail, type AncientSiteDetail } from '../data/ancientSiteDetails';
 import { countryNotes } from '../data/geoCountryNotes';
 import { KOBAYASHI_LANDS } from '../data/kobayashiLands';
 import { nearestPlace } from '../data/places';
-import { pyramidById } from '../data/pyramids';
+import { pyramidById, type Pyramid } from '../data/pyramids';
 import { SUBSEA_CABLES } from '../data/subseaCables';
 import { OCEAN_CURRENTS, TRENCHES } from '../engine/bathymetryFlow';
 import { geoFeature } from '../data/worldGeography';
 import { elevationM } from '../engine/elevation';
 import { greatCircleKm } from '../engine/projection';
-import type { CardProps, GeoFeature } from '../types/earth';
+import type { CardProps, GeoFeature, IEarthEngine } from '../types/earth';
 import { Block, Chips, FactList, GeoCardShell, GoButtons, LinkList, LiveWeather, StatGrid, fmtLL } from './GeoCardShell';
+import { SiteInspectorModal } from './SiteInspectorModal';
 
 const m = (v: number): string => `${Math.round(v).toLocaleString('en')} m`;
 const localTime = (ms: number, tz: string): string | null => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(ms); } catch { return null; } };
 const KIND_LABEL = { place: 'City', peak: 'Mountain', river: 'River', wildlife: 'Wildlife spot' } as const;
+
+function PyramidCard({ y, engine, onClose }: { y: Pyramid; engine: IEarthEngine; onClose: () => void }) {
+  const detail = getAncientSiteDetail('pyramid', y.id);
+  const [inspecting, setInspecting] = useState<AncientSiteDetail | null>(null);
+  const flyThere = (): void => {
+    engine.setSettings({ drainWater: true, reliefDetail: 'ultra', showPyramids: true });
+    engine.startFlight({ aircraft: detail?.flyAircraft ?? 'helicopter', lat: y.lat - 0.12, lon: y.lon - 0.12, headingDeg: detail?.flyHeadingDeg ?? 215 });
+  };
+  const fallback: AncientSiteDetail = detail ?? {
+    kind: 'pyramid', id: y.id, name: y.name, shortLabel: y.name, subtitle: `Pyramid, ${y.country}`,
+    country: y.country, cc: y.cc, lat: y.lat, lon: y.lon, culture: y.country, period: y.built,
+    dimensions: y.heightM === null ? 'Height varies / reconstructed' : `Height ${y.heightM} m`,
+    materials: 'Cut stone / adobe / monumental earthwork', alignment: 'Local ceremonial / cardinal layout',
+    scaleM: 200, blueprint: 'maya-pyramid', flyAircraft: 'helicopter', flyHeadingDeg: 215, inspectDistance: 14,
+    summary: y.facts[0] ?? 'Historic stepped or smooth-sided pyramid monument.',
+    deepFacts: y.facts, sectionsLabel: 'Elevation profile', alignmentNote: 'Monumental survey plan',
+  };
+  return (
+    <>
+      <GeoCardShell kind="pyramid" title={y.name} subtitle={`${detail?.culture ?? 'Pyramid'}, ${y.country}`} cc={y.cc} onClose={onClose}>
+        <StatGrid rows={[['Built', y.built], ['Height', y.heightM === null ? 'Not given' : `${y.heightM} m`], ...(detail ? [['Alignment', detail.alignment] as [string, string]] : []), ['Position', fmtLL(y)]]} />
+        <FactList items={detail ? detail.deepFacts.slice(0, 3) : y.facts} />
+        {detail && <p className="rounded-lg bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-300"><strong className="text-amber-300">Materials:</strong> {detail.materials}</p>}
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(y, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-500/20 px-2 font-semibold text-amber-100 hover:bg-amber-500/35">
+            <Compass size={14} /> Inspect
+          </button>
+          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 font-semibold text-sky-100 hover:bg-sky-500/35">
+            <Plane size={14} /> Fly there
+          </button>
+        </div>
+        <LiveWeather at={y} /><GoButtons engine={engine} at={y} distance={22} /><LinkList items={y.links} />
+      </GeoCardShell>
+      {inspecting && <SiteInspectorModal site={inspecting} engine={engine} onSelectSite={setInspecting} onClose={() => setInspecting(null)} />}
+    </>
+  );
+}
 
 function FeatureCard({ f, engine, snap, onClose }: CardProps & { f: GeoFeature }) {
   const notes = f.wildlife && f.food ? undefined : countryNotes(f.cc), typical = f.kind === 'place' ? notes : undefined, place = f.country.split(' / ')[0];
@@ -39,7 +80,7 @@ export function GeoInfoCard(p: CardProps) {
   if (s.kind === 'place' || s.kind === 'peak' || s.kind === 'river' || s.kind === 'wildlife') { const f = geoFeature(s.kind, s.id); if (f) return <FeatureCard {...p} f={f} />; }
   if (s.kind === 'pyramid') {
     const y = pyramidById(s.id);
-    if (y) return <GeoCardShell kind="pyramid" title={y.name} subtitle={`Pyramid, ${y.country}`} cc={y.cc} onClose={onClose}><StatGrid rows={[['Built', y.built], ['Height', y.heightM === null ? 'Not given' : `${y.heightM} m`], ['Position', fmtLL(y)]]} /><FactList items={y.facts} /><LiveWeather at={y} /><GoButtons engine={engine} at={y} distance={30} /><LinkList items={y.links} /></GeoCardShell>;
+    if (y) return <PyramidCard y={y} engine={engine} onClose={onClose} />;
   }
   if (s.kind === 'cable') {
     const c = SUBSEA_CABLES.find((x) => x.id === s.id);

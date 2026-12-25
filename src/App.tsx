@@ -34,6 +34,7 @@ const TfeUnionCard = lazy(() => import('./components/TfeUnionCard').then((m) => 
 const HistoryNameCard = lazy(() => import('./components/HistoryNameCard').then((m) => ({ default: m.HistoryNameCard })));
 const LidarSiteOverlay = lazy(() => import('./components/LidarSiteOverlay').then((m) => ({ default: m.LidarSiteOverlay })));
 const DisasterDetailCard = lazy(() => import('./components/DisasterDetailCard').then((m) => ({ default: m.DisasterDetailCard })));
+const VolcanoDetailCard = lazy(() => import('./components/VolcanoDetailCard').then((m) => ({ default: m.VolcanoDetailCard })));
 const FlightCockpitCard = lazy(() => import('./components/FlightCockpitCard').then((m) => ({ default: m.FlightCockpitCard })));
 const YachtJourneyCard = lazy(() => import('./components/YachtJourneyCard').then((m) => ({ default: m.YachtJourneyCard })));
 const IssCockpitCard = lazy(() => import('./components/IssCockpitCard').then((m) => ({ default: m.IssCockpitCard })));
@@ -43,7 +44,7 @@ const LunarEyepiecePanel = lazy(() => import('./components/LunarEyepiecePanel').
 function cardFor(s: Selection): ComponentType<CardProps> {
   switch (s.kind) {
     case 'antarctica': return s.id === 'union-glacier' ? TfeUnionCard : AntarcticaStationCard;
-    case 'history': return HistoryNameCard; case 'lidar': return LidarSiteOverlay; case 'disaster': return DisasterDetailCard; case 'flight': return FlightCockpitCard;
+    case 'history': return HistoryNameCard; case 'lidar': return LidarSiteOverlay; case 'volcano': return VolcanoDetailCard; case 'disaster': return DisasterDetailCard; case 'flight': return FlightCockpitCard;
     case 'yacht': return YachtJourneyCard; case 'iss': return IssCockpitCard; case 'cern': return CernLhcCard; case 'moon': return LunarEyepiecePanel;
     default: return GeoInfoCard;
   }

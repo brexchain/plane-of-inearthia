@@ -19,7 +19,7 @@ export function createWeatherClouds(): EngineModule {
     const geo = new BufferGeometry(); geo.setAttribute('ll', new BufferAttribute(ll, 2)); geo.setIndex(idx);
     meshes = LAYERS.map((l, i) => {
       const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, uniforms: { ...ctx.uniforms, uTex: { value: ctx.textures.clouds }, uL: { value: [l.alt, l.op, l.drift, l.off] }, uFade: { value: 0 } },
-        vertexShader: `attribute vec2 ll; uniform float uMorph; uniform vec4 uL; varying vec2 vLL; ${PROJECTION_GLSL} void main(){ vLL = ll; gl_Position = projectionMatrix*modelViewMatrix*vec4(earthProject(ll, uL.x, uMorph),1.); }`,
+        vertexShader: `attribute vec2 ll; uniform float uMorph, uReliefExag; uniform vec4 uL; varying vec2 vLL; ${PROJECTION_GLSL} void main(){ vLL = ll; float peakLift = clamp(uReliefExag * 5800.0, 0.0, 14.0); gl_Position = projectionMatrix*modelViewMatrix*vec4(earthProject(ll, uL.x + peakLift, uMorph),1.); }`,
         fragmentShader: `uniform sampler2D uTex; uniform vec4 uL; uniform float uTime, uFade; uniform vec3 uSunDir; varying vec2 vLL; ${PROJECTION_GLSL}
           void main(){ float band = cos(radians(vLL.x*3.)); vec2 uv = vec2((vLL.y+180.)/360. + uL.w - uTime*.001*uL.z*(.4+band), (vLL.x+90.)/180.);
             float c = texture2D(uTex, uv).r; float n = texture2D(uTex, uv*vec2(3.,2.)+uTime*.0004).r; float a = smoothstep(.12,.75, c*(.75+.5*n));
