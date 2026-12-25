@@ -140,6 +140,24 @@ export interface FlightRouteInfo {
   to: LatLon;
   callsign?: string;
 }
+export interface FlightJetStreamState {
+  inBelt: boolean;
+  beltId: string;
+  beltName: string;
+  beltShort: string;
+  windSpeedKmh: number;
+  tailwindKmh: number;
+  boostKmh: number;
+  airspeedKmh: number;
+  groundSpeedKmh: number;
+  altitudeM: number;
+  altitudeFactor: number;
+  mode: 'tailwind_boost' | 'headwind_drag' | 'crosswind' | 'neutral';
+  fuelSavedPct: number;
+  timeSavedMinEstimate: number;
+  reason: string;
+  hex: string;
+}
 export interface FlightSnapshot extends LatLon {
   active: boolean; aircraft: AircraftId; camera: FlightCamera; altitudeM: number; speedKmh: number; headingDeg: number; pitchDeg: number; rollDeg: number;
   throttle: number; boost: boolean; paused: boolean; muted: boolean; zoom: number; lookYaw: number; lookPitch: number;
@@ -151,7 +169,8 @@ export interface FlightSnapshot extends LatLon {
   route: FlightRouteInfo | null;
   trail: readonly LatLon[];
   /** Cleared by the simulator itself 1.8 s after it appears. */
-  toast: { id: number; title: string; body: string; kind: 'discovery' | 'badge' } | null;
+  toast: { id: number; title: string; body: string; kind: 'discovery' | 'badge' | 'jetstream' } | null;
+  jetStream?: FlightJetStreamState | null;
 }
 export interface FlightStart extends LatLon { aircraft: AircraftId; headingDeg?: number; altitudeM?: number; route?: FlightRouteInfo }
 

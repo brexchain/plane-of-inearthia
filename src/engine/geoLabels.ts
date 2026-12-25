@@ -1,21 +1,44 @@
 /** Clickable DOM labels anchored to lat/lon. Created once, moved with transforms, decluttered without allocation. */
 import { Vector2, Vector3 } from 'three';
 import type { EngineContext, Selection, SelectionKind } from '../types/earth';
-import { normalAt } from './projection';
+import { DISK_R, GLOBE_R, normalAt } from './projection';
 import { terrainHeightUnits } from './flightRadarData';
 
-const P = new Vector3(), N = new Vector3(), SIZE = new Vector2();
+const P = new Vector3(), N = new Vector3(), CENTER = new Vector3(), SIZE = new Vector2();
 /** Screen rectangles taken this frame, shared by all layers: x0,y0,x1,y1 */
 const taken = new Float32Array(400 * 4); let takenN = 0, takenFrame = -1;
 
-/** Local position of a marker foot and whether its surface side faces the camera. */
+/** Local position of a marker foot and whether it is facing the camera and not occluded by Earth curvature. */
 export function anchor(ctx: EngineContext, lat: number, lon: number, lift: number, out: Vector3): boolean {
   const s = ctx.settings();
   const altU = terrainHeightUnits(ctx.elevation(lat, lon), s.drainWater, s.flightExag);
   ctx.project(lat, lon, altU + lift, out);
   normalAt(lat, lon, ctx.morph(), N).transformDirection(ctx.world.matrixWorld);
   P.copy(out).applyMatrix4(ctx.world.matrixWorld);
-  return N.x * (ctx.camera.position.x - P.x) + N.y * (ctx.camera.position.y - P.y) + N.z * (ctx.camera.position.z - P.z) > 0;
+
+  const cam = ctx.camera.position;
+  const toCamX = cam.x - P.x;
+  const toCamY = cam.y - P.y;
+  const toCamZ = cam.z - P.z;
+  // Surface normal must point toward the camera
+  if (N.x * toCamX + N.y * toCamY + N.z * toCamZ <= 0) return false;
+
+  const m = ctx.morph();
+  if (m > 0.05) {
+    // Horizon occlusion on the curved globe: points behind the limb are physically below horizon
+    CENTER.set(0, -GLOBE_R / m + GLOBE_R * m, 0).applyMatrix4(ctx.world.matrixWorld);
+    const dCamSq = cam.distanceToSquared(CENTER);
+    const rGlobe = (GLOBE_R / m) * 0.996;
+    if (dCamSq > rGlobe * rGlobe) {
+      const maxDistSq = dCamSq - rGlobe * rGlobe + 6.0;
+      if (P.distanceToSquared(cam) > maxDistSq) return false;
+    }
+  } else {
+    // On the azimuthal flat disk: labels outside the disk boundary have no map in front of them
+    const diskDist = Math.hypot(out.x, out.z);
+    if (diskDist > DISK_R + 1.2) return false;
+  }
+  return true;
 }
 
 export interface LabelItem { kind: SelectionKind; id: string; label: string; lat: number; lon: number; cc?: string }

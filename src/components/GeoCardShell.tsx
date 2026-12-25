@@ -32,8 +32,47 @@ export function LinkList({ items }: { items: readonly ExternalLink[] }) {
     return <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" data-link-kind={l.kind} className={`flex min-h-9 items-center gap-2 rounded-lg border px-2.5 py-1 ${hot ? 'border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/30' : 'border-sky-400/25 bg-sky-500/10 text-sky-200 hover:bg-sky-500/25'}`}><Icon size={14} className="shrink-0" />{l.label}</a>; })}</div>;
 }
 export function GoButtons({ engine, at, distance = 40 }: { engine: IEarthEngine; at: LatLon; distance?: number }) {
-  const c = 'min-h-9 flex-1 rounded-lg border border-white/15 bg-white/5 px-2 text-slate-100 hover:bg-white/15';
-  return <div className="flex gap-1.5"><button type="button" className={c} onClick={() => engine.flyTo(at, { distance })}>Zoom here</button><button type="button" className={c} onClick={() => engine.setNpc(at)}>Place observer here</button></div>;
+  const c = 'min-h-8 flex-1 rounded-lg border border-white/15 bg-white/5 px-2 text-[11px] font-medium text-slate-100 hover:bg-white/15 cursor-pointer';
+  const cPurple = 'min-h-8 flex-1 rounded-lg border border-purple-400/40 bg-purple-500/15 px-2 text-[11px] font-medium text-purple-200 hover:bg-purple-500/30 cursor-pointer';
+  const cSky = 'min-h-8 flex-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 text-[11px] font-medium text-sky-200 hover:bg-sky-500/30 cursor-pointer';
+  return (
+    <div className="space-y-1 pt-1">
+      <div className="flex gap-1">
+        <button type="button" className={c} onClick={() => engine.flyTo(at, { distance })}>Zoom here</button>
+        <button type="button" className={c} onClick={() => engine.setNpc(at)}>Observer</button>
+      </div>
+      <div className="flex gap-1">
+        <button
+          type="button"
+          data-testid="btn-stratosphere-view"
+          className={cPurple}
+          onClick={() => {
+            engine.setNpc(at);
+            engine.setSettings({ viewMode: 'eye', eyeAltitudeM: 35000 });
+            engine.flyTo(at, { distance: 50, tiltDeg: 62, durationMs: 1200 });
+          }}
+        >
+          Stratosphere (35 km)
+        </button>
+        <button
+          type="button"
+          data-testid="btn-fly-over"
+          className={cSky}
+          onClick={() => {
+            engine.startFlight({
+              aircraft: 'airliner',
+              lat: at.lat - 0.15,
+              lon: at.lon - 0.15,
+              headingDeg: 45,
+              altitudeM: 10800,
+            });
+          }}
+        >
+          Fly over
+        </button>
+      </div>
+    </div>
+  );
 }
 type WxState = { s: 'loading' } | { s: 'ok'; w: PointWeather } | { s: 'error'; msg: string };
 /** Live Open-Meteo conditions; pass elevationM for summits and high stations. */

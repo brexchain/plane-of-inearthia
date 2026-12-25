@@ -1,5 +1,5 @@
 /** LiDAR site card with an illustrative point cloud whose forest canopy can be peeled away. */
-import { Compass, Plane } from 'lucide-react';
+import { Compass, Eye, Plane } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getAncientSiteDetail, type AncientSiteDetail } from '../data/ancientSiteDetails';
 import { lidarSiteById, type LidarSite } from '../data/lidarSites';
@@ -50,18 +50,26 @@ export function LidarSiteOverlay(props: CardProps) {
     engine.setSettings({ drainWater: true, reliefDetail: 'ultra', showLidarSites: true });
     engine.startFlight({ aircraft: fallback.flyAircraft, lat: site.lat - 0.12, lon: site.lon - 0.12, headingDeg: fallback.flyHeadingDeg });
   };
+  const viewStratosphere = (): void => {
+    engine.setNpc({ lat: site.lat, lon: site.lon });
+    engine.setSettings({ viewMode: 'eye', eyeAltitudeM: 35000, showLidarSites: true });
+    engine.flyTo({ lat: site.lat, lon: site.lon }, { distance: 48, tiltDeg: 62, durationMs: 1200 });
+  };
   return (
     <>
       <GeoCardShell kind="lidar" title={site.name} subtitle={`${site.culture}, ${site.country}`} cc={site.cc} onClose={onClose}>
         <div><canvas ref={cv} width={620} height={340} className="w-full rounded-lg border border-cyan-300/20" role="img" aria-label="Illustrative point cloud of the kind of structures found here" />
           <label className="mt-1.5 flex min-h-8 items-center gap-2"><span className="shrink-0">Forest cover</span><input type="range" min={0} max={100} value={canopy} onChange={(e) => setCanopy(+e.target.value)} className="flex-1 accent-cyan-400" /><span className="w-10 text-right tabular-nums">{canopy} %</span></label>
           <p className="text-[11px] text-amber-200/90">Schematic drawing, not survey data.</p></div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(site, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-500/20 px-2 font-semibold text-amber-100 hover:bg-amber-500/35">
-            <Compass size={14} /> Inspect
+        <div className="grid grid-cols-3 gap-1">
+          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(site, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-300/50 bg-amber-500/20 px-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35">
+            <Compass size={13} /> Inspect
           </button>
-          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 font-semibold text-sky-100 hover:bg-sky-500/35">
-            <Plane size={14} /> Fly there
+          <button type="button" data-testid="btn-stratosphere-site" onClick={viewStratosphere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/20 px-1 text-[11px] font-semibold text-purple-100 hover:bg-purple-500/35">
+            <Eye size={13} /> Stratosphere
+          </button>
+          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/35">
+            <Plane size={13} /> Fly there
           </button>
         </div>
         <StatGrid rows={[['Period', site.period], ...(detail ? [['Alignment', detail.alignment] as [string, string]] : []), ['Position', fmtLL(site)]]} />

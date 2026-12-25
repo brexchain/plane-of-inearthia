@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3, type Raycaster, type Texture } from 'three';
 import type { EngineContext, LatLon, Selection, SharedUniforms } from '../types/earth';
 import { STARTER_PLACES } from '../data/places';
-import { PROJECTION_GLSL, greatCircleKm, interpolateGreatCircle } from './projection.ts';
+import { DISK_R, GLOBE_R, PROJECTION_GLSL, greatCircleKm, interpolateGreatCircle } from './projection.ts';
 import { TERRAIN_HEIGHT_GLSL } from './riverFlow.ts';
 import { terrainHeightUnits } from './flightRadarData.ts';
 
@@ -91,7 +91,7 @@ export function createRibbons(paths: RibbonPath[], shared: SharedUniforms, style
 
 export interface LayerLabel { id: string; lat: number; lon: number; alt: number; text: string; /** extra tailwind classes */ className?: string; /** vertical pixel offset */ dy?: number; priority?: number }
 interface Live { d: LayerLabel; el: HTMLButtonElement; w: number; sx: number; sy: number; on: boolean; shown: boolean }
-const N = new Vector3(), P = new Vector3(), Q = new Vector3();
+const N = new Vector3(), P = new Vector3(), Q = new Vector3(), CENTER_LK = new Vector3();
 
 /** DOM label group: created once, moved by transform, decluttered by priority, hidden behind the globe. */
 export class LabelSet {
@@ -147,8 +147,22 @@ function toScreen(ctx: EngineContext, lat: number, lon: number, alt: number, und
   const baseAlt = under ? alt : alt < 1.5 ? terrainHeightUnits(ctx.elevation(lat, lon), s.drainWater, s.flightExag) + alt : alt;
   ctx.project(lat, lon, baseAlt, P); ctx.project(lat, lon, baseAlt + 1, N).sub(P);
   ctx.world.localToWorld(P); N.transformDirection(ctx.world.matrixWorld); Q.copy(ctx.camera.position).sub(P);
-  const facing = N.dot(Q) * (under ? -1 : 1) > 0; P.project(ctx.camera);
-  const ok = facing && P.z < 1 && Math.abs(P.x) < 1 && Math.abs(P.y) < 1; P.set((P.x * 0.5 + 0.5) * w, (-P.y * 0.5 + 0.5) * h, 0); return ok;
+  const facing = N.dot(Q) * (under ? -1 : 1) > 0;
+  if (!facing) return false;
+  const m = ctx.morph();
+  if (m > 0.05 && !under) {
+    CENTER_LK.set(0, -GLOBE_R / m + GLOBE_R * m, 0).applyMatrix4(ctx.world.matrixWorld);
+    const dCamSq = ctx.camera.position.distanceToSquared(CENTER_LK);
+    const rGlobe = (GLOBE_R / m) * 0.996;
+    if (dCamSq > rGlobe * rGlobe) {
+      const maxDistSq = dCamSq - rGlobe * rGlobe + 6.0;
+      if (P.distanceToSquared(ctx.camera.position) > maxDistSq) return false;
+    }
+  } else if (!under) {
+    if (Math.hypot(P.x, P.z) > DISK_R + 1.2) return false;
+  }
+  P.project(ctx.camera);
+  const ok = P.z < 1 && Math.abs(P.x) < 1 && Math.abs(P.y) < 1; P.set((P.x * 0.5 + 0.5) * w, (-P.y * 0.5 + 0.5) * h, 0); return ok;
 }
 /** Nearest dataset point to the ray within an angular tolerance; use from EngineModule.pick. */
 export function pickNearest(ray: Raycaster, ctx: EngineContext, kind: Selection['kind'], items: { id: string; label: string; lat: number; lon: number; alt: number }[], tolerance = 0.018, under = false): (Selection & { distance: number }) | null {

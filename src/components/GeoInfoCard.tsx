@@ -1,5 +1,5 @@
 /** Detail card for places, peaks, rivers, wildlife spots, pyramids, cables, Kobayashi map lore and bare map points. */
-import { Compass, Plane } from 'lucide-react';
+import { Compass, Eye, Plane } from 'lucide-react';
 import { useState } from 'react';
 import { getAncientSiteDetail, type AncientSiteDetail } from '../data/ancientSiteDetails';
 import { countryNotes } from '../data/geoCountryNotes';
@@ -26,6 +26,11 @@ function PyramidCard({ y, engine, onClose }: { y: Pyramid; engine: IEarthEngine;
     engine.setSettings({ drainWater: true, reliefDetail: 'ultra', showPyramids: true });
     engine.startFlight({ aircraft: detail?.flyAircraft ?? 'helicopter', lat: y.lat - 0.12, lon: y.lon - 0.12, headingDeg: detail?.flyHeadingDeg ?? 215 });
   };
+  const viewStratosphere = (): void => {
+    engine.setNpc({ lat: y.lat, lon: y.lon });
+    engine.setSettings({ viewMode: 'eye', eyeAltitudeM: 35000, showPyramids: true });
+    engine.flyTo({ lat: y.lat, lon: y.lon }, { distance: 48, tiltDeg: 62, durationMs: 1200 });
+  };
   const fallback: AncientSiteDetail = detail ?? {
     kind: 'pyramid', id: y.id, name: y.name, shortLabel: y.name, subtitle: `Pyramid, ${y.country}`,
     country: y.country, cc: y.cc, lat: y.lat, lon: y.lon, culture: y.country, period: y.built,
@@ -41,12 +46,15 @@ function PyramidCard({ y, engine, onClose }: { y: Pyramid; engine: IEarthEngine;
         <StatGrid rows={[['Built', y.built], ['Height', y.heightM === null ? 'Not given' : `${y.heightM} m`], ...(detail ? [['Alignment', detail.alignment] as [string, string]] : []), ['Position', fmtLL(y)]]} />
         <FactList items={detail ? detail.deepFacts.slice(0, 3) : y.facts} />
         {detail && <p className="rounded-lg bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-300"><strong className="text-amber-300">Materials:</strong> {detail.materials}</p>}
-        <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(y, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-500/20 px-2 font-semibold text-amber-100 hover:bg-amber-500/35">
-            <Compass size={14} /> Inspect
+        <div className="grid grid-cols-3 gap-1">
+          <button type="button" data-testid="btn-inspect-site" onClick={() => { setInspecting(fallback); engine.flyTo(y, { distance: fallback.inspectDistance, tiltDeg: 55, durationMs: 900 }); }} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-300/50 bg-amber-500/20 px-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35">
+            <Compass size={13} /> Inspect
           </button>
-          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 font-semibold text-sky-100 hover:bg-sky-500/35">
-            <Plane size={14} /> Fly there
+          <button type="button" data-testid="btn-stratosphere-pyramid" onClick={viewStratosphere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/20 px-1 text-[11px] font-semibold text-purple-100 hover:bg-purple-500/35">
+            <Eye size={13} /> Stratosphere
+          </button>
+          <button type="button" data-testid="btn-fly-site" onClick={flyThere} className="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/35">
+            <Plane size={13} /> Fly there
           </button>
         </div>
         <LiveWeather at={y} /><GoButtons engine={engine} at={y} distance={22} /><LinkList items={y.links} />
@@ -64,9 +72,28 @@ function FeatureCard({ f, engine, snap, onClose }: CardProps & { f: GeoFeature }
   const t = f.tz ? localTime(snap.timeMs, f.tz) : null; if (t) rows.push(['Local time', t]);
   const live = f.links.filter((l) => l.kind === 'webcam' || l.kind === 'live'), rest = f.links.filter((l) => !live.includes(l));
   const wildlife = f.wildlife ?? typical?.wildlife, food = f.food ?? typical?.food;
+  const azoresPyramid = f.id === 'ponta-delgada' ? pyramidById('azores-madalena') : null;
   return (
     <GeoCardShell kind={f.kind} title={f.name} subtitle={`${KIND_LABEL[f.kind]}, ${f.country}`} cc={f.cc} onClose={onClose}>
       <LinkList items={live} /><StatGrid rows={rows} /><FactList items={f.facts} />
+      {azoresPyramid && (
+        <div data-testid="card-azores-pyramids" className="rounded-lg border border-amber-400/35 bg-amber-500/15 p-2 text-[11px] text-amber-100">
+          <div className="font-semibold text-amber-200">Azores Pyramids &amp; Seamount Anomaly</div>
+          <p className="mt-0.5 text-slate-300">
+            Stepped volcanic basalt pyramids at Madalena and the 2013 sonar-detected underwater pyramid seamount formation lie offshore.
+          </p>
+          <button
+            type="button"
+            data-testid="btn-inspect-azores-pyramid"
+            onClick={() => {
+              engine.select({ kind: 'pyramid', id: azoresPyramid.id, label: azoresPyramid.name, lat: azoresPyramid.lat, lon: azoresPyramid.lon });
+            }}
+            className="mt-1.5 flex h-7 cursor-pointer items-center gap-1 rounded bg-amber-400/25 px-2 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-400/40"
+          >
+            <Compass size={12} /> Inspect Azores Pyramids
+          </button>
+        </div>
+      )}
       <LiveWeather at={f} {...(f.elevationM === undefined ? {} : { elevationM: f.elevationM })} title={f.kind === 'peak' ? 'Summit weather now' : f.kind === 'river' ? 'Weather at the marked point' : 'Weather now'} />
       {wildlife && <Block title={f.wildlife ? 'Wildlife' : `Wildlife of ${place}`}><Chips items={wildlife} /></Block>}
       {food && <Block title={f.food ? 'Food' : `Food of ${place}`}><Chips items={food} /></Block>}

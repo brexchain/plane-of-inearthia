@@ -11,7 +11,7 @@ import { advance, altToUnits, unitsToAlt, visualBearing } from './flightPhysics'
 import { awardBadges, loadProgress, saveProgress, type FlightProgress } from './flightProgress';
 import { KM_PER_UNIT, RAD, clamp, greatCircleKm, normalAt, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
 import { buildGreatCircleTrack, terrainHeightUnits } from './flightRadarData';
-import { buildJetOptimizedTrack } from './jetStreamData';
+import { buildJetOptimizedTrack, computeFlightJetBoost, type FlightJetBoost } from './jetStreamData';
 import { computeVehicleLod, surfaceElevationForMode } from './vehicleLod';
 
 const RIG_SCALE = 0.2, CLEARANCE = 0.07, DISCOVER_KM = 260, TOAST_MS = 1800, PUFFS = 46, PUFF_RANGE = 8, LABELS = 5;
@@ -25,6 +25,7 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
   let muted = ((): boolean => { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } })();
   const pos = { lat: 0, lon: 0, headingDeg: 0 };
   let alt = 1, pitch = 0, roll = 0, kmh = 0, throttle = 0.6, boosting = false, paused = false, zoom = 1, lookYaw = 0, lookPitch = 0, snapCamera = true;
+  let currentJetBoost: FlightJetBoost | null = null, lastJetMode: FlightJetBoost['mode'] = 'neutral', jetToastCooldown = 0;
   const input = { steer: 0, pitch: 0, throttle: 0, boost: false };
   let gyro: { steer: number; pitch: number } | null = null;
   let toast: Toast | null = null, toastEnd = 0, toastId = 0, tick = 0, slowSaved = 0, rimCooldown = 0; const queue: Toast[] = [];
@@ -189,10 +190,11 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
       const startAltM = s.altitudeM ?? Math.min(spec.ceilingM * 0.55, 6500);
       alt = Math.max(altToUnits(startAltM), groundUnits(pos.lat, pos.lon) + 0.35);
       kmh = spec.minKmh + (spec.maxKmh - spec.minKmh) * 0.4; zoom = 1; lookYaw = lookPitch = 0; snapCamera = true; toast = null; queue.length = 0; tick = 0;
+      currentJetBoost = null; lastJetMode = 'neutral'; jetToastCooldown = 0;
       basis(); for (let i = 0; i < PUFFS; i++) seedPuff(i, true); puffPos!.needsUpdate = true; placeBeacons(); updateRouteLines(); slowTick();
     },
     stop() {
-      if (!active) return; active = false; root.visible = false; activeRoute = null; trail = []; saveProgress(progress); audio?.stop(); audio = null; rig?.dispose(); rig = null; gyro = null; toast = null; queue.length = 0;
+      if (!active) return; active = false; root.visible = false; activeRoute = null; trail = []; currentJetBoost = null; lastJetMode = 'neutral'; saveProgress(progress); audio?.stop(); audio = null; rig?.dispose(); rig = null; gyro = null; toast = null; queue.length = 0;
       for (const el of labelEls) el.style.display = 'none';
     },
     setControls(c) { if (c.steer !== undefined) input.steer = clamp(c.steer, -1, 1); if (c.pitch !== undefined) input.pitch = clamp(c.pitch, -1, 1); if (c.throttle !== undefined) input.throttle = clamp(c.throttle, -1, 1); if (c.boost !== undefined) input.boost = c.boost; },
@@ -210,15 +212,35 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
         throttle = clamp(throttle + input.throttle * dt * 0.55, 0, 1); boosting = input.boost && throttle > 0.05;
         const metres = unitsToAlt(alt), top = aircraft === 'shuttle' ? spec.maxKmh * clamp(metres / 100000, 0.35, 1) : spec.maxKmh;
         const want = (spec.minKmh + (Math.max(top, spec.minKmh) - spec.minKmh) * throttle) * (boosting ? 1.3 : 1); kmh += (want - kmh) * Math.min(1, dt * 1.4);
-        const s = (kmh / 3600) * (spec.timeCompression / KM_PER_UNIT), ease = Math.min(1, dt * 3.4 * spec.agility);
+
+        // Compute atmospheric coupling with high-altitude jet streams
+        currentJetBoost = computeFlightJetBoost(pos.lat, pos.lon, pos.headingDeg, kmh, metres);
+        const effectiveKmh = currentJetBoost.groundSpeedKmh;
+
+        // Advance over Earth based on real boosted ground speed
+        const s = (effectiveKmh / 3600) * (spec.timeCompression / KM_PER_UNIT), ease = Math.min(1, dt * 3.4 * spec.agility);
         roll += (steer * (heli ? 0.45 : aircraft === 'fighter' ? 1.25 : 0.85) - roll) * ease; pitch += ((heli ? -throttle * 0.2 + pull * 0.16 : pull * (aircraft === 'cessna' ? 0.42 : 0.62)) - pitch) * ease;
         pos.headingDeg = (pos.headingDeg + steer * 38 * spec.agility * dt + 360) % 360;
+
+        // Contextual toast notifications when entering jet stream boost or severe headwind drag
+        jetToastCooldown = Math.max(0, jetToastCooldown - dt);
+        if (currentJetBoost.mode !== lastJetMode && jetToastCooldown <= 0) {
+          if (currentJetBoost.mode === 'tailwind_boost') {
+            jetToastCooldown = 22;
+            pushToast('jetstream', `⚡ ${currentJetBoost.beltShort} Tailwind (+${currentJetBoost.boostKmh} km/h)`, `Jet-Powered Economy Flight: ~${currentJetBoost.fuelSavedPct}% less fuel · saving up to ${currentJetBoost.timeSavedMinEstimate} min!`);
+          } else if (currentJetBoost.mode === 'headwind_drag') {
+            jetToastCooldown = 22;
+            pushToast('jetstream', `💨 Severe Headwind Drag (${currentJetBoost.boostKmh} km/h)`, `Airlines detour around this corridor to avoid burning ~${Math.round(Math.abs(currentJetBoost.boostKmh) / Math.max(100, kmh) * 100)}% more fuel.`);
+          }
+          lastJetMode = currentJetBoost.mode;
+        }
+
         rimCooldown -= dt;
         if (advance(pos, s * dt * Math.cos(pitch), c.morph()) && rimCooldown <= 0) { rimCooldown = 25; pushToast('discovery', 'Rim of the map', 'This whole edge is one point on Earth: the South Pole, stretched by the projection.'); }
         const ground = groundUnits(pos.lat, pos.lon) + CLEARANCE, ceiling = Math.max(altToUnits(spec.ceilingM), ground + 0.2);
         alt += heli ? pull * 0.42 * dt : s * Math.sin(pitch) * dt * (aircraft === 'shuttle' ? 1.3 : 0.7);
         if (alt > ceiling) alt += (ceiling - alt) * Math.min(1, dt * 4); if (alt < ground) alt += (ground - alt) * Math.min(1, dt * 14);
-        progress.topKmh = Math.max(progress.topKmh, kmh); progress.topAltM = Math.max(progress.topAltM, unitsToAlt(alt)); if (kmh < 150) progress.slowSeconds += dt;
+        progress.topKmh = Math.max(progress.topKmh, effectiveKmh); progress.topAltM = Math.max(progress.topAltM, unitsToAlt(alt)); if (kmh < 150) progress.slowSeconds += dt;
         rig.update(dt, throttle, boosting); audio?.update(throttle, boosting, kmh / spec.maxKmh); tick += dt;
         if (tick > 0.2) {
           tick = 0; slowTick();
@@ -271,8 +293,9 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
     snapshot() {
       const over = camMode === 'overhead';
       const el = clamp((over ? 86 : 15) + lookPitch, 2, 90);
-      return { active, aircraft, camera: camMode, lat: pos.lat, lon: pos.lon, altitudeM: unitsToAlt(alt), speedKmh: kmh, headingDeg: pos.headingDeg, pitchDeg: pitch / RAD, rollDeg: roll / RAD, throttle, boost: boosting, paused, muted,
-        zoom, lookYaw, lookPitch, tiltDeg: Math.round(clamp(90 - el, 0, 85)), gyroActive: gyro !== null, discovered: found.size, totalLandmarks: LANDMARKS.length, nearest, questCategory: quest, badges: [...progress.badges], route: activeRoute, trail, toast };
+      return { active, aircraft, camera: camMode, lat: pos.lat, lon: pos.lon, altitudeM: unitsToAlt(alt), speedKmh: currentJetBoost ? currentJetBoost.groundSpeedKmh : kmh, headingDeg: pos.headingDeg, pitchDeg: pitch / RAD, rollDeg: roll / RAD, throttle, boost: boosting, paused, muted,
+        zoom, lookYaw, lookPitch, tiltDeg: Math.round(clamp(90 - el, 0, 85)), gyroActive: gyro !== null, discovered: found.size, totalLandmarks: LANDMARKS.length, nearest, questCategory: quest, badges: [...progress.badges], route: activeRoute, trail, toast,
+        jetStream: currentJetBoost };
     },
     setAircraft(a) { if (!active || a === aircraft) return; mountRig(a); kmh = Math.min(kmh, AIRCRAFT[a].maxKmh); badges(); ctx?.requestSnapshot(); },
     setCamera(m) { camMode = m; lookYaw = lookPitch = 0; zoom = 1; snapCamera = true; ctx?.requestSnapshot(); },

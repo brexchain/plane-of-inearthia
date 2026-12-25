@@ -2,7 +2,7 @@
  * Full-screen/overlay interactive Site Inspector modal for detailed exploration of
  * Pyramids, Stonehenge, Carnac, Nazca Lines, Atacama Giant, Pintados, Sajama Lines, etc.
  */
-import { Compass, Layers, Plane, Sparkles, X } from 'lucide-react';
+import { Compass, Eye, Layers, Plane, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { INSPECTABLE_SITES, type AncientSiteDetail } from '../data/ancientSiteDetails';
@@ -35,6 +35,21 @@ export function SiteInspectorModal({ site, engine, onSelectSite, onClose }: Prop
       lon: site.lon - 0.12,
       headingDeg: site.flyHeadingDeg,
     });
+  };
+
+  const viewFromStratosphere = (): void => {
+    onClose();
+    engine.setNpc({ lat: site.lat, lon: site.lon });
+    engine.setSettings({
+      viewMode: 'eye',
+      eyeAltitudeM: 35000,
+      showPyramids: true,
+      showLidarSites: true,
+    });
+    engine.flyTo(
+      { lat: site.lat, lon: site.lon },
+      { distance: 48, tiltDeg: 62, durationMs: 1200 },
+    );
   };
 
   const zoomOnMap = (): void => {
@@ -154,22 +169,30 @@ export function SiteInspectorModal({ site, engine, onSelectSite, onClose }: Prop
             </p>
 
             {/* Primary actions */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <button
+                type="button"
+                data-testid="inspector-stratosphere-view"
+                onClick={viewFromStratosphere}
+                className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-purple-400/50 bg-purple-500/20 px-2 text-[11px] font-semibold text-purple-100 hover:bg-purple-500/35"
+              >
+                <Eye size={14} /> Stratosphere (35 km)
+              </button>
               <button
                 type="button"
                 data-testid="inspector-fly-there"
                 onClick={flyThere}
-                className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-400/60 bg-sky-500/25 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-500/40"
+                className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-sky-400/60 bg-sky-500/25 px-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/40"
               >
-                <Plane size={15} /> Fly there ({site.flyAircraft === 'helicopter' ? 'Helicopter' : 'Cessna'})
+                <Plane size={14} /> Fly ({site.flyAircraft === 'helicopter' ? 'Heli' : 'Cessna'})
               </button>
               <button
                 type="button"
                 data-testid="inspector-zoom-map"
                 onClick={zoomOnMap}
-                className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/50 bg-amber-500/18 px-3 text-xs font-semibold text-amber-100 hover:bg-amber-500/32"
+                className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300/50 bg-amber-500/18 px-2 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/32"
               >
-                <Compass size={15} /> Zoom on 3D map
+                <Compass size={14} /> Zoom on map
               </button>
             </div>
           </div>

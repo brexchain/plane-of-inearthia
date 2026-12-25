@@ -26,5 +26,6 @@ export const PYRAMIDS: Pyramid[] = [
   p('goguryeo', 'Tomb of the General', 'China', 'CN', 41.157, 126.227, 13, 'About the 5th century', 'Tomb of the General', 'A stepped stone tomb of the Goguryeo kingdom, near Ji’an.'),
   p('xian-qin', 'Mausoleum of Qin Shi Huang', 'China', 'CN', 34.3813, 109.2531, 76, '246–208 BC', 'Mausoleum of the First Qin Emperor', 'A truncated earth pyramid guarded by the Terracotta Army.'),
   p('gunung-padang', 'Gunung Padang', 'Indonesia', 'ID', -6.9947, 107.0564, null, 'Terraces usually dated to about 2,000 years ago', 'Gunung Padang', 'A 2023 paper claiming a far older buried pyramid was retracted in 2024.'),
+  p('azores-madalena', 'Pyramids of the Azores (Madalena & Ponta Delgada)', 'Portugal', 'PT', 38.5333, -28.5167, 13, 'Pre-Portuguese megalithic / 17th century debate', 'Azores', 'Stepped volcanic basalt pyramids near Madalena on Pico Island orient directly toward the summer solstice.', 'In 2013, sonar scans between São Miguel (Ponta Delgada) and Terceira reported an underwater 60 m pyramid-like seamount atop the Azores volcanic plateau.', 'Dozens of stepped stone pyramids and megalithic rock-cut chambers have been surveyed across the Azores archipelago.'),
 ];
 export const pyramidById = (id: string): Pyramid | undefined => PYRAMIDS.find((x) => x.id === id);

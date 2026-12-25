@@ -179,6 +179,92 @@ export function jetWindAt(lat: number, lon: number, headingDeg = 90): JetWindSam
   };
 }
 
+export interface FlightJetBoost {
+  inBelt: boolean;
+  beltId: string;
+  beltName: string;
+  beltShort: string;
+  windSpeedKmh: number;
+  tailwindKmh: number;
+  boostKmh: number;
+  airspeedKmh: number;
+  groundSpeedKmh: number;
+  altitudeM: number;
+  altitudeFactor: number;
+  mode: 'tailwind_boost' | 'headwind_drag' | 'crosswind' | 'neutral';
+  fuelSavedPct: number;
+  timeSavedMinEstimate: number;
+  reason: string;
+  hex: string;
+}
+
+/**
+ * Calculates in-flight aerodynamic wind coupling, true ground speed boost,
+ * and airline route economy metrics (fuel savings & block time reduction).
+ */
+export function computeFlightJetBoost(
+  lat: number,
+  lon: number,
+  headingDeg: number,
+  airspeedKmh: number,
+  altitudeM: number,
+): FlightJetBoost {
+  const wind = jetWindAt(lat, lon, headingDeg);
+  const targetAlt = wind.beltId === 'trades' ? 9200 : 10800;
+  // Upper troposphere jet layer (FL250–FL430) with soft taper
+  const altDiff = Math.abs(altitudeM - targetAlt);
+  const rawAltFactor = clamp(1 - (altDiff - 2200) / 4800, 0, 1);
+  // Ground sheltering below 2,500m
+  const effectiveAltFactor = altitudeM < 2500 ? (altitudeM / 2500) * 0.25 : rawAltFactor;
+
+  const rawTailwind = wind.tailwindKmh;
+  const inCore = wind.windSpeedKmh >= 95 && effectiveAltFactor >= 0.22;
+  const boostKmh = Math.round(rawTailwind * effectiveAltFactor);
+  const groundSpeedKmh = Math.max(120, Math.round(airspeedKmh + boostKmh));
+
+  let mode: FlightJetBoost['mode'] = 'neutral';
+  let fuelSavedPct = 0;
+  let timeSavedMinEstimate = 0;
+  let reason = '';
+
+  if (inCore && boostKmh >= 24) {
+    mode = 'tailwind_boost';
+    fuelSavedPct = Math.min(32, Math.max(4, Math.round((boostKmh / groundSpeedKmh) * 100)));
+    timeSavedMinEstimate = Math.max(12, Math.round((boostKmh / Math.max(200, groundSpeedKmh)) * 180));
+    reason = `Airlines ride the ${wind.beltShort} eastbound for +${boostKmh} km/h free tailwind thrust, cutting ~${fuelSavedPct}% fuel burn and arriving up to ${timeSavedMinEstimate} min early.`;
+  } else if (inCore && boostKmh <= -24) {
+    mode = 'headwind_drag';
+    const penaltyPct = Math.min(45, Math.max(5, Math.round((Math.abs(boostKmh) / Math.max(100, airspeedKmh)) * 100)));
+    timeSavedMinEstimate = Math.max(15, Math.round((Math.abs(boostKmh) / Math.max(200, airspeedKmh)) * 180));
+    reason = `Airlines detour around this ${wind.beltShort} corridor: fighting ${Math.abs(boostKmh)} km/h headwinds adds ~${penaltyPct}% fuel burn and delays flights by ~${timeSavedMinEstimate} min.`;
+  } else if (inCore && Math.abs(rawTailwind) < 24 && wind.windSpeedKmh >= 95) {
+    mode = 'crosswind';
+    reason = `Crosswind corridor (${wind.windSpeedKmh} km/h): aircraft crab into the wind along the boundary of the ${wind.beltShort}.`;
+  } else {
+    mode = 'neutral';
+    reason = 'Calm winds outside upper-troposphere jet stream cores.';
+  }
+
+  return {
+    inBelt: inCore && (mode === 'tailwind_boost' || mode === 'headwind_drag'),
+    beltId: wind.beltId,
+    beltName: wind.beltName,
+    beltShort: wind.beltShort,
+    windSpeedKmh: wind.windSpeedKmh,
+    tailwindKmh: rawTailwind,
+    boostKmh,
+    airspeedKmh: Math.round(airspeedKmh),
+    groundSpeedKmh,
+    altitudeM: Math.round(altitudeM),
+    altitudeFactor: Number(effectiveAltFactor.toFixed(2)),
+    mode,
+    fuelSavedPct,
+    timeSavedMinEstimate,
+    reason,
+    hex: mode === 'tailwind_boost' ? '#34d399' : mode === 'headwind_drag' ? '#f43f5e' : wind.hex,
+  };
+}
+
 /** Exact spherical SLERP interpolation helper used for tracks. */
 function slerpPoint(a: LatLon, b: LatLon, t: number): LatLon {
   const u = clamp(t, 0, 1);

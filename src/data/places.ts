@@ -42,8 +42,8 @@ Chamonix|France|FR|45.9237|6.8694|Europe/Paris|Hosted the first Winter Olympics 
 Madrid|Spain|ES|40.4168|-3.7038|Europe/Madrid|One of Europe’s highest capitals, at about 650 m.
 Barcelona|Spain|ES|41.3874|2.1686|Europe/Madrid|Construction of the Sagrada Família began in 1882.
 Lisbon|Portugal|PT|38.7223|-9.1393|Europe/Lisbon|Largely rebuilt after the great earthquake of 1755.
-Ponta Delgada|Portugal|PT|37.7412|-25.6756|Atlantic/Azores|Main city of the Azores in the mid-Atlantic.
-Rome|Italy|IT|41.9028|12.4964|Europe/Rome|The Pantheon’s unreinforced concrete dome is nearly 1,900 years old.
+Ponta Delgada|Portugal|PT|37.7412|-25.6756|Atlantic/Azores|Capital of São Miguel in the Azores, sitting atop the Mid-Atlantic Ridge triple junction where the North American, Eurasian, and African tectonic plates meet. // Famed for the emerald volcanic crater lakes of Sete Cidades and the boiling geothermal fumaroles of Furnas. // Regional center for debates over the nearby stepped basalt pyramids of Madalena and the 2013 sonar-detected underwater pyramid seamount anomaly.
+Rome|Italy|IT|41.9028|12.4964|Europe/Rome|The Pantheon’s unreinforced concrete dome is nearly 1,900 years old. // Home to the ancient Pyramid of Cestius, built in 12 BC as a monumental Roman tomb.
 Venice|Italy|IT|45.4408|12.3155|Europe/Rome|Built on more than 100 small islands in a lagoon.
 Naples|Italy|IT|40.8518|14.2681|Europe/Rome|Lies between Vesuvius and the Campi Flegrei caldera.
 Athens|Greece|GR|37.9838|23.7275|Europe/Athens|Hosted the first modern Olympic Games in 1896.
@@ -141,16 +141,16 @@ Pyongyang|North Korea|KP|39.0392|125.7625|Asia/Pyongyang|Lies on the Taedong riv
 Osaka|Japan|JP|34.6937|135.5023|Asia/Tokyo|Hosted Expo 1970 and Expo 2025.
 Sapporo|Japan|JP|43.0618|141.3545|Asia/Tokyo|Hosted the first Winter Olympics in Asia, in 1972.
 Ulaanbaatar|Mongolia|MN|47.8864|106.9057|Asia/Ulaanbaatar|The coldest national capital by annual average temperature.
-Cairo|Egypt|EG|30.0444|31.2357|Africa/Cairo|The pyramids of Giza stand at the edge of the urban area.
-Alexandria|Egypt|EG|31.2001|29.9187|Africa/Cairo|Eratosthenes estimated the Earth’s circumference here around 240 BC.
-Aswan|Egypt|EG|24.0889|32.8998|Africa/Cairo|Ancient Syene, the other end of Eratosthenes’ measurement.
+Cairo|Egypt|EG|30.0444|31.2357|Africa/Cairo|Africa’s largest metropolis, straddling the Nile just north of the Great Pyramids of Giza. // Preserves the historic Islamic Cairo citadel and the 1,050-year-old Al-Azhar, one of Earth’s oldest operating universities.
+Alexandria|Egypt|EG|31.2001|29.9187|Africa/Cairo|Eratosthenes calculated Earth’s circumference here around 240 BC by comparing shadow angles with Syene.
+Aswan|Egypt|EG|24.0889|32.8998|Africa/Cairo|Ancient Syene, where midsummer noon cast zero shadow into deep wells, anchoring the first measurement of Earth.
 Tripoli|Libya|LY|32.8872|13.1913|Africa/Tripoli|Preserves the Roman arch of Marcus Aurelius.|Tripoli, Libya
 Tunis|Tunisia|TN|36.8065|10.1815|Africa/Tunis|Ancient Carthage lies in its suburbs.
 Algiers|Algeria|DZ|36.7538|3.0588|Africa/Algiers|Capital of Africa’s largest country by area.
 Casablanca|Morocco|MA|33.5731|-7.5898|Africa/Casablanca|The Hassan II Mosque minaret is about 210 m tall.
-Marrakesh|Morocco|MA|31.6295|-7.9811|Africa/Casablanca|Founded around 1070 by the Almoravids.
-Dakar|Senegal|SN|14.7167|-17.4677|Africa/Dakar|Close to the westernmost point of mainland Africa.
-Timbuktu|Mali|ML|16.7666|-3.0026|Africa/Bamako|A centre of scholarship famous for its manuscripts.
+Marrakesh|Morocco|MA|31.6295|-7.9811|Africa/Casablanca|Historic Almoravid imperial capital nestled at the foot of the snow-crested High Atlas Mountains. // The 12th-century Koutoubia minaret served as the classical architectural prototype for Seville’s Giralda and Rabat’s Hassan Tower.
+Dakar|Senegal|SN|14.7167|-17.4677|Africa/Dakar|Westernmost point of mainland Africa, situated on the dramatic volcanic cliffs of the Cap-Vert peninsula. // Atlantic crossroads home to Gorée Island and the colossal bronze African Renaissance Monument.
+Timbuktu|Mali|ML|16.7666|-3.0026|Africa/Bamako|Legendary trading metropolis where the Sahara desert meets the Niger River bend. // Renowned medieval center of Islamic learning preserving over 700,000 scientific and theological manuscripts at Sankore University.
 Accra|Ghana|GH|5.6037|-0.187|Africa/Accra|Close to the point where the equator meets the prime meridian.
 Lagos|Nigeria|NG|6.5244|3.3792|Africa/Lagos|Nigeria’s largest city and one of Africa’s largest.
 Abuja|Nigeria|NG|9.0765|7.3986|Africa/Lagos|Planned capital that replaced Lagos in 1991.
@@ -191,13 +191,13 @@ Iqaluit|Canada|CA|63.7467|-68.517|America/Iqaluit|Capital of Nunavut, on Baffin 
 Nuuk|Greenland|GL|64.1814|-51.6941|America/Nuuk|Capital of Greenland, the world’s largest island.
 Havana|Cuba|CU|23.1136|-82.3666|America/Havana|Its old centre and fortifications are a World Heritage Site.
 Kingston|Jamaica|JM|17.9712|-76.7936|America/Jamaica|Founded after the 1692 earthquake destroyed Port Royal.|Kingston, Jamaica
-San Juan|Puerto Rico|PR|18.4655|-66.1057|America/Puerto_Rico|Founded by Spanish settlers; the old city’s walls still stand.|San Juan, Puerto Rico
+San Juan|Puerto Rico|PR|18.4655|-66.1057|America/Puerto_Rico|Oldest European-established city under US jurisdiction, founded in 1521. // Guarded by the monumental 16th-century fortress of Castillo San Felipe del Morro, with massive stone ramparts jutting into Atlantic currents. // Surrounded by bioluminescent bays where glowing dinoflagellates illuminate nocturnal waters.|San Juan, Puerto Rico
 Panama City|Panama|PA|8.9824|-79.5199|America/Panama|Stands at the Pacific entrance of the Panama Canal.
 San José|Costa Rica|CR|9.9281|-84.0907|America/Costa_Rica|Capital of a country that abolished its army in 1948.|San José, Costa Rica
 Guatemala City|Guatemala|GT|14.6349|-90.5069|America/Guatemala|Surrounds the Maya site of Kaminaljuyu.
 Cancún|Mexico|MX|21.1619|-86.8515|America/Cancun|A planned resort developed from 1970.
 Bogotá|Colombia|CO|4.711|-74.0721|America/Bogota|Lies at about 2,600 m in the Andes.
-Caracas|Venezuela|VE|10.4806|-66.9036|America/Caracas|Birthplace of Simón Bolívar.
+Caracas|Venezuela|VE|10.4806|-66.9036|America/Caracas|Nested in a lush high-mountain valley under the 2,765 m Mount Ávila cordillera. // Just 10 km from the Caribbean Sea yet elevated at 900 m with a perpetual spring climate. // Birthplace of Simón Bolívar.
 Quito|Ecuador|EC|-0.1807|-78.4678|America/Guayaquil|At about 2,850 m, only some 20 km south of the equator.
 Lima|Peru|PE|-12.0464|-77.0428|America/Lima|A desert city with almost no rain but frequent fog.
 Cusco|Peru|PE|-13.532|-71.9675|America/Lima|Capital of the Inca Empire, at about 3,400 m.
@@ -211,8 +211,8 @@ Montevideo|Uruguay|UY|-34.9011|-56.1645|America/Montevideo|Hosted the first FIFA
 Asunción|Paraguay|PY|-25.2637|-57.5759|America/Asuncion|Founded in 1537 on the Paraguay River.
 Rio de Janeiro|Brazil|BR|-22.9068|-43.1729|America/Sao_Paulo|Christ the Redeemer stands at 710 m on Corcovado.
 Brasília|Brazil|BR|-15.7939|-47.8828|America/Sao_Paulo|Purpose-built capital inaugurated in 1960.
-Manaus|Brazil|BR|-3.119|-60.0217|America/Manaus|Near the meeting of the dark Rio Negro and the pale Solimões.
-Fernando de Noronha|Brazil|BR|-3.8548|-32.4297|America/Noronha|Volcanic archipelago with spinner dolphin colonies.
+Manaus|Brazil|BR|-3.119|-60.0217|America/Manaus|Amazon metropolis near the “Meeting of the Waters”, where the dark Rio Negro and sandy Amazon flow side by side for 6 km without mixing. // Home to the grand 1896 Amazon Theatre opera house built from Italian marble and European tiles during the rubber boom. // Accessible only by boat or plane through the heart of the Amazon rainforest.
+Fernando de Noronha|Brazil|BR|-3.8548|-32.4297|America/Noronha|Volcanic archipelago rising from the Atlantic seabed with the world’s highest resident density of spinner dolphins. // Strictly protected UNESCO marine reserve with Baía do Sancho, repeatedly ranked Earth’s most scenic beach.
 Stanley|Falkland Islands|FK|-51.6977|-57.8517|Atlantic/Stanley|Capital of the Falkland Islands; sovereignty is claimed by Argentina.|Stanley, Falkland Islands
 Jamestown|Saint Helena|SH|-15.9244|-5.7181|Atlantic/St_Helena|Napoleon died in exile on the island in 1821.|Jamestown, Saint Helena
 Sydney|Australia|AU|-33.8688|151.2093|Australia/Sydney|The Opera House opened in 1973.
@@ -238,7 +238,8 @@ const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f�
 const slugify = (s: string): string => fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const OTHERS: GeoFeature[] = TABLE.trim().split('\n').map((row) => {
   const [name = '', country = '', cc = '', lat = '0', lon = '0', tz = '', fact = '', slug] = row.split('|');
-  return { id: slugify(name), kind: 'place', name, country, cc, lat: +lat, lon: +lon, tz, facts: [fact], links: [wiki(slug ?? name.replace(/’/g, "'"))] };
+  const facts = fact ? fact.split(' // ').map((s) => s.trim()).filter(Boolean) : [];
+  return { id: slugify(name), kind: 'place', name, country, cc, lat: +lat, lon: +lon, tz, facts, links: [wiki(slug ?? name.replace(/’/g, "'"))] };
 });
 
 export const PLACES: GeoFeature[] = [...STARTERS, ...OTHERS];

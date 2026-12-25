@@ -13,7 +13,7 @@ import { LIDAR_SITES } from '../data/lidarSites';
 import { PLACES } from '../data/places';
 import { PYRAMIDS } from '../data/pyramids';
 import { PEAKS } from '../data/worldGeography';
-import type { EngineContext, LatLon, SelectionKind, VehicleLodSnapshot } from '../types/earth';
+import type { EngineContext, LatLon, Selection, SelectionKind, VehicleLodSnapshot } from '../types/earth';
 import { anchor } from './geoLabels';
 import { greatCircleKm } from './projection';
 
@@ -77,7 +77,7 @@ function buildCatalog(): Entry[] {
 }
 
 interface Slot {
-  el: HTMLDivElement;
+  el: HTMLButtonElement;
   icon: HTMLSpanElement;
   text: HTMLSpanElement;
   entry: Entry | null;
@@ -87,9 +87,10 @@ interface Slot {
   shown: boolean;
 }
 
-const CITY_CLS = 'flex items-center gap-1 whitespace-nowrap rounded border border-white/15 bg-slate-950/70 px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-slate-100 shadow-sm backdrop-blur-[2px]';
-const PEAK_CLS = 'flex items-center gap-1 whitespace-nowrap rounded border border-amber-300/35 bg-amber-950/72 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-amber-100 shadow-sm backdrop-blur-[2px]';
-const MINOR_CLS = 'flex items-center gap-1 whitespace-nowrap rounded border border-cyan-300/30 bg-cyan-950/68 px-1.5 py-0.5 text-[10px] font-medium leading-none text-cyan-100 shadow-sm backdrop-blur-[2px]';
+const BASE_CLS = 'pointer-events-auto cursor-pointer select-none hover:z-20';
+const CITY_CLS = `flex items-center gap-1 whitespace-nowrap rounded border border-white/20 bg-slate-950/80 hover:border-sky-300 hover:bg-slate-900 px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-slate-100 shadow-md backdrop-blur-[2px] ${BASE_CLS}`;
+const PEAK_CLS = `flex items-center gap-1 whitespace-nowrap rounded border border-amber-300/40 bg-amber-950/80 hover:border-amber-200 hover:bg-amber-900 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-amber-100 shadow-md backdrop-blur-[2px] ${BASE_CLS}`;
+const MINOR_CLS = `flex items-center gap-1 whitespace-nowrap rounded border border-cyan-300/35 bg-cyan-950/78 hover:border-cyan-200 hover:bg-cyan-900 px-1.5 py-0.5 text-[10px] font-medium leading-none text-cyan-100 shadow-md backdrop-blur-[2px] ${BASE_CLS}`;
 
 export class LodLabelOverlay {
   private readonly catalog: Entry[] = buildCatalog();
@@ -101,20 +102,35 @@ export class LodLabelOverlay {
   private readonly rectBuf = new Float32Array(POOL_SIZE * 4);
   private refreshTimer = 0;
   private lastKey = '';
+  private selectFn: ((s: Selection) => void) | null = null;
 
   constructor(host: HTMLElement) {
     this.root.className = 'lod-labels';
     this.root.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
     host.append(this.root);
     for (let i = 0; i < POOL_SIZE; i++) {
-      const el = document.createElement('div');
-      el.style.cssText = 'position:absolute;left:0;top:0;display:none;will-change:transform;pointer-events:none';
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.style.cssText = 'position:absolute;left:0;top:0;display:none;will-change:transform;pointer-events:auto;cursor:pointer;touch-action:manipulation';
       const icon = document.createElement('span');
       icon.setAttribute('aria-hidden', 'true');
       const text = document.createElement('span');
       el.append(icon, text);
       this.root.append(el);
-      this.slots.push({ el, icon, text, entry: null, w: 60, x: -1, y: -1, shown: false });
+      const sl: Slot = { el, icon, text, entry: null, w: 60, x: -1, y: -1, shown: false };
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (sl.entry && this.selectFn) {
+          this.selectFn({
+            kind: sl.entry.kind,
+            id: sl.entry.id,
+            label: sl.entry.label,
+            lat: sl.entry.lat,
+            lon: sl.entry.lon,
+          });
+        }
+      });
+      this.slots.push(sl);
     }
   }
 
@@ -191,7 +207,10 @@ export class LodLabelOverlay {
           sl.el.className = e.cat === 'peak' ? PEAK_CLS : e.cat === 'minor' ? MINOR_CLS : CITY_CLS;
           sl.icon.textContent = e.cat === 'peak' ? '⛰' : e.kind === 'pyramid' ? '△' : e.kind === 'lidar' ? '⌖' : e.kind === 'antarctica' ? '❄' : '•';
           sl.text.textContent = e.label;
-          sl.w = e.label.length * 6.0 + 22;
+          sl.w = e.label.length * 6.0 + 24;
+          sl.el.dataset['testid'] = `lod-label-${e.kind}-${e.id}`;
+          sl.el.setAttribute('aria-label', `${e.label} (${e.cat})`);
+          sl.el.title = `Inspect ${e.label}`;
         } else if (sl.shown) {
           sl.shown = false;
           sl.el.style.display = 'none';
@@ -201,6 +220,7 @@ export class LodLabelOverlay {
   }
 
   update(dt: number, center: LatLon, lod: VehicleLodSnapshot, ctx: EngineContext): void {
+    this.selectFn = ctx.select.bind(ctx);
     const mode = ctx.mode();
     const s = ctx.settings();
     if (s.viewMode === 'eye' && mode === 'explore') {
