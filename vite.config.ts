@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon-180.png'],
+      includeAssets: ['favicon.ico', 'favicon-32x32.png', 'favicon-16x16.png', 'icons/icon-180.png'],
       manifest: {
         name: 'Plane of Inertia — 3D Earth Explorer',
         short_name: 'Plane of Inertia',
