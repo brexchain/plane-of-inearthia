@@ -18,19 +18,19 @@ import type { LighthouseModule } from './lighthouse';
 import { LodLabelOverlay } from './lodLabels';
 import { createModules } from './modules';
 import { PathLayer } from './pathLines';
-import { DEG, DISK_R, GLOBE_R, KM_PER_UNIT, RAD, clamp, destination, flatChordKm, greatCircleKm, interpolateGreatCircle, normalAt, projectTo, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
+import { DEG, GLOBE_R, KM_PER_UNIT, RAD, clamp, destination, flatChordKm, greatCircleKm, interpolateGreatCircle, normalAt, projectTo, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
 import { createRaceGame } from './raceGame';
 import { createSkyBodies } from './skyBodies';
 import { computeVehicleLod } from './vehicleLod';
+import { FAR_EYE_M, applyEyeZoomStep, computeFarEyePose, defaultPitchForAltitude, eyeUnits } from './eyeCamera';
 
 const SNAP_MS = 125;
-const HOME_DIST = 238, GLOBE_DIST = 62, FAR_EYE_M = 1e8;
+const HOME_DIST = 238, GLOBE_DIST = 62;
 const START_VIEW: LatLon = { lat: 21.4, lon: -36.6 };
 /** Map/HUD layers that would clutter the inside views. Note: showFlights, showCities, showRivers, showPeaks, showBorders, showGraticule, showPyramids, showLidarSites, and showVolcanoes stay active in Free Flight. */
 const SIM_MASK: Partial<EngineSettings> = { magneticPreset: null, analemma: 'off', dome: 'off', showSunClock: false, showTimeZones: false, showWildlife: false, showHistoryNames: false, historicalMap: null, showAntarctica: false, showDisasters: false, showYachts: false, showCables: false, showIss: false, showBathymetryFlow: false, showKobayashi: false, rulerActive: false, flip: 'none', terrainMode: 'terrain' };
 const EYE_MASK: Partial<EngineSettings> = { showSunClock: false, showTimeZones: false, historicalMap: null, magneticPreset: null, analemma: 'off', flip: 'none' };
-/** Observer height above the relief in world units. Low heights share the 32× relief exaggeration; above 35 km it is compressed logarithmically. */
-export function eyeUnits(m: number): number { return m <= 35000 ? 0.012 + reliefUnits(m) : 0.012 + reliefUnits(35000) + Math.log10(m / 35000) * 2.4; }
+export { eyeUnits };
 
 const DOME_STATIONS: Partial<Record<EngineSettings['dome'], LatLon>> = { rothera: { lat: -67.5678, lon: -68.127 }, unionGlacier: { lat: -79.7686, lon: -83.3208 }, puntaArenas: { lat: -53.1638, lon: -70.9171 } };
 
@@ -53,7 +53,7 @@ export class EarthEngine implements IEarthEngine {
   private npc: LatLon = { ...START_VIEW }; private npcHeading = 0;
   private selection: Selection | null = null;
   private az = START_VIEW.lon; private pitch = innerWidth < innerHeight ? -12 : 0; private dist = GLOBE_DIST; private distTarget = GLOBE_DIST;
-  private eyeYaw = 0; private eyePitch = 6; private eyeFov = 75; private eyeAlt = 0; private stepAcc = 0; private savedTime: number | null = null; private readonly keys = new Set<string>(); private keySteer = false; private orbDrag = false;
+  private eyeYaw = 0; private eyePitch = 6; private eyeFov = 75; private eyeAlt = 0; private eyeAnchorAltM = 0; private farZoom = 1; private farOrbitYaw = 0; private farOrbitPitch = 0; private stepAcc = 0; private savedTime: number | null = null; private readonly keys = new Set<string>(); private keySteer = false; private orbDrag = false;
   private focus: LatLon = { ...START_VIEW }; private fly: { from: LatLon; to: LatLon; d0: number; d1: number; az0: number; az1: number; t: number; dur: number } | null = null;
   private steerX = 0; private steerY = 0;
   private ruler: LatLon[] = []; private route: { points: (LatLon & { name: string })[]; flying: boolean; progress: number } | null = null;
@@ -150,8 +150,27 @@ export class EarthEngine implements IEarthEngine {
       if (s.projection === 'globe' && this.dist > 90) this.flyTo({ lat: 22, lon: this.npc.lon }, { distance: GLOBE_DIST });
       else if (s.projection === 'plane' && this.dist > 45) this.resetView();
     }
-    if (s.viewMode === 'eye' && o.viewMode !== 'eye') this.aimEye();
-    if (s.viewMode === 'eye' && s.eyeAltitudeM !== o.eyeAltitudeM && s.eyeAltitudeM > 5000 && s.eyeAltitudeM < FAR_EYE_M) this.eyePitch = s.eyeAltitudeM > 200000 ? -28 : Math.min(this.eyePitch, s.eyeAltitudeM > 20000 ? -6 : 4);
+    if (s.viewMode === 'eye' && o.viewMode !== 'eye') {
+      this.eyeAnchorAltM = s.eyeAltitudeM;
+      this.farZoom = 1;
+      this.farOrbitYaw = 0;
+      this.farOrbitPitch = 0;
+      this.aimEye();
+      const dp = defaultPitchForAltitude(s.eyeAltitudeM);
+      if (dp !== null) this.eyePitch = dp;
+    }
+    if (s.viewMode === 'eye' && s.eyeAltitudeM !== o.eyeAltitudeM) {
+      this.eyeAnchorAltM = s.eyeAltitudeM;
+      this.farZoom = 1;
+      if ((s.eyeAltitudeM >= FAR_EYE_M) !== (o.eyeAltitudeM >= FAR_EYE_M) || s.eyeAltitudeM >= FAR_EYE_M) {
+        this.farOrbitYaw = 0;
+        this.farOrbitPitch = 0;
+      }
+      if (s.eyeAltitudeM >= FAR_EYE_M) this.eyeAlt = 0;
+      const dp = defaultPitchForAltitude(s.eyeAltitudeM);
+      if (dp !== null && s.eyeAltitudeM < FAR_EYE_M) this.eyePitch = dp;
+      else if (s.eyeAltitudeM <= 5000 && o.eyeAltitudeM > 5000) this.eyePitch = Math.max(this.eyePitch, 4);
+    }
     if (s.analemma !== o.analemma) {
       if (s.analemma === 'off') { if (this.savedTime !== null) { this.time = this.savedTime; this.savedTime = null; } }
       else {
@@ -205,11 +224,37 @@ export class EarthEngine implements IEarthEngine {
   }
   steer(x: number, y: number): void { this.steerX = x; this.steerY = y; this.keySteer = false; }
   orbit(dy: number, dp: number): void {
-    if (this.s.viewMode === 'eye') { this.eyeYaw = (this.eyeYaw + dy + 360) % 360; this.eyePitch = clamp(this.eyePitch + dp, -89, 89); return; }
+    if (this.s.viewMode === 'eye') {
+      if (this.s.eyeAltitudeM >= FAR_EYE_M) {
+        this.farOrbitYaw = wrapLon(this.farOrbitYaw + dy);
+        this.farOrbitPitch = clamp(this.farOrbitPitch + dp, -165, 85);
+      } else {
+        this.eyeYaw = (this.eyeYaw + dy + 360) % 360;
+        this.eyePitch = clamp(this.eyePitch + dp, -89, 89);
+      }
+      return;
+    }
     this.fly = null; this.az += dy; this.pitch = clamp(this.pitch + dp, -this.s.tiltDeg, 86 - this.s.tiltDeg);
   }
-  zoomBy(f: number): void { const sim = this.sim(); if (sim) sim.zoomBy(f); else if (this.s.viewMode === 'eye') this.eyeFov = clamp(this.eyeFov / f, 4, 95); else this.distTarget = clamp(this.distTarget / f, 1.2, 620); }
-  resetView(): void { this.pitch = this.camera.aspect < 1 ? -12 : 0; if (this.s.viewMode === 'eye') { this.aimEye(); return; } if (this.morphTarget === 1) this.flyTo({ ...START_VIEW }, { distance: GLOBE_DIST, tiltDeg: 52, azDeg: START_VIEW.lon }); else this.flyTo({ lat: 90, lon: 0 }, { distance: HOME_DIST }); }
+  zoomBy(f: number): void {
+    const sim = this.sim();
+    if (sim) { sim.zoomBy(f); return; }
+    if (this.s.viewMode === 'eye') {
+      const next = applyEyeZoomStep({ eyeAltitudeM: this.s.eyeAltitudeM, eyeAnchorAltM: this.eyeAnchorAltM, eyeFov: this.eyeFov, farZoom: this.farZoom, eyePitch: this.eyePitch }, f);
+      this.eyeFov = next.eyeFov;
+      this.farZoom = next.farZoom;
+      this.eyePitch = next.eyePitch;
+      this.eyeAnchorAltM = next.eyeAnchorAltM;
+      if (next.eyeAltitudeM !== this.s.eyeAltitudeM) {
+        if (next.eyeAltitudeM >= FAR_EYE_M) this.eyeAlt = 0;
+        this.s = { ...this.s, eyeAltitudeM: next.eyeAltitudeM };
+        this.applySettings();
+      }
+      return;
+    }
+    this.distTarget = clamp(this.distTarget / f, 1.2, 620);
+  }
+  resetView(): void { this.pitch = this.camera.aspect < 1 ? -12 : 0; if (this.s.viewMode === 'eye') { this.resetLook(); return; } if (this.morphTarget === 1) this.flyTo({ ...START_VIEW }, { distance: GLOBE_DIST, tiltDeg: 52, azDeg: START_VIEW.lon }); else this.flyTo({ lat: 90, lon: 0 }, { distance: HOME_DIST }); }
   /** Point the observer at whichever body is up, sun first. */
   private aimEye(): void { const a = altAz(this.npc, subSolar(this.time)), m = altAz(this.npc, subLunar(this.time)), t = a.altitude > -8 ? a : m.altitude > 0 ? m : null; this.eyeYaw = t ? t.azimuth : 0; this.eyePitch = t ? clamp(t.altitude - 30, 9, 58) : 12; this.eyeFov = 75; }
   select(x: Selection | null): void { this.selection = x; this.emitSnapshot(); }
@@ -222,7 +267,24 @@ export class EarthEngine implements IEarthEngine {
   stopRace(): void { if (this.raceSim.active) this.raceSim.stop(this.ctx); this.mode = 'explore'; this.resetCam(); }
   setControls(c: Partial<ControlInput>): void { this.sim()?.setControls(c); }
   setGyro(g: { steer: number; pitch: number } | null): void { this.sim()?.setGyro(g); }
-  look(y: number, p: number): void { this.sim()?.look(y, p); } resetLook(): void { this.sim()?.resetLook(); }
+  look(y: number, p: number): void { this.sim()?.look(y, p); }
+  resetLook(): void {
+    const sim = this.sim();
+    if (sim) { sim.resetLook(); return; }
+    if (this.s.viewMode === 'eye') {
+      this.farZoom = 1;
+      this.farOrbitYaw = 0;
+      this.farOrbitPitch = 0;
+      this.eyeFov = 75;
+      if (this.eyeAnchorAltM > 0 && this.eyeAnchorAltM !== this.s.eyeAltitudeM && this.s.eyeAltitudeM > this.eyeAnchorAltM) {
+        this.s = { ...this.s, eyeAltitudeM: this.eyeAnchorAltM };
+        this.applySettings();
+      }
+      this.aimEye();
+      const dp = defaultPitchForAltitude(this.s.eyeAltitudeM);
+      if (dp !== null) this.eyePitch = dp;
+    }
+  }
   dispose(): void {
     this.disposed = true; cancelAnimationFrame(this.raf); clearTimeout(this.swTimer); this.abort.abort(); this.ro.disconnect();
     for (const m of [...this.modules, this.flightSim, this.raceSim]) m.dispose?.();
@@ -355,15 +417,23 @@ export class EarthEngine implements IEarthEngine {
   }
   private updateEyeCamera(dt: number): void {
     const s = this.s, c = this.camera, m = this.morph; this.world.updateMatrixWorld();
-    if (s.eyeAltitudeM >= FAR_EYE_M) { // telescope view from the Moon / the Sun: the hemisphere it lights or faces
-      const sunView = s.eyeAltitudeM > 1e10, b = sunView ? this.sun : this.moon, D = sunView ? 3200 : 1920, r = m > 0.5 ? GLOBE_R : DISK_R;
-      projectTo(b.lat, b.lon, D, m, c.position); normalAt(b.lat, b.lon, m, this.v2); tangentAt(b.lat, b.lon, m, this.v3, this.v4); c.up.copy(this.v3); this.v1.set(0, 0, 0);
-      c.fov = clamp((2 * Math.atan((r * 1.25) / D) * DEG * (this.eyeFov / 75)) / Math.min(1, c.aspect), 0.2, 60); c.near = D - 500; c.far = D + 700; c.updateProjectionMatrix(); c.lookAt(this.v1); return;
+    if (s.eyeAltitudeM >= FAR_EYE_M) { // telescope view from the Moon / the Sun with full 3D orbit + wide zoom out
+      const sunView = s.eyeAltitudeM > 1e10, b = sunView ? this.sun : this.moon;
+      const pose = computeFarEyePose(
+        { subBody: b, morph: m, sunView, orbitYawDeg: this.farOrbitYaw, orbitPitchDeg: this.farOrbitPitch, farZoom: this.farZoom, aspect: c.aspect },
+        c.position,
+        c.up,
+      );
+      this.v1.set(0, 0, 0);
+      c.fov = pose.fov; c.near = pose.near; c.far = pose.far; c.updateProjectionMatrix(); c.lookAt(this.v1);
+      return;
     }
-    const relief = Math.max(reliefUnits(Math.max(0, elevationM(this.npc.lat, this.npc.lon))), this.meshRelief(this.npc)), want = Math.log(relief + eyeUnits(s.eyeAltitudeM)); this.eyeAlt = this.eyeAlt === 0 ? want : this.eyeAlt + (want - this.eyeAlt) * Math.min(1, dt * 4);
+    const eyeU = eyeUnits(s.eyeAltitudeM);
+    const relief = Math.max(reliefUnits(Math.max(0, elevationM(this.npc.lat, this.npc.lon))), this.meshRelief(this.npc)), want = Math.log(relief + eyeU);
+    this.eyeAlt = this.eyeAlt === 0 ? want : this.eyeAlt + (want - this.eyeAlt) * Math.min(1, dt * 4);
     projectTo(this.npc.lat, this.npc.lon, Math.exp(this.eyeAlt), m, c.position); normalAt(this.npc.lat, this.npc.lon, m, this.v2); tangentAt(this.npc.lat, this.npc.lon, m, this.v3, this.v4);
     const y = this.eyeYaw * RAD, p = this.eyePitch * RAD; this.v1.copy(c.position).addScaledVector(this.v3, Math.cos(p) * Math.cos(y)).addScaledVector(this.v4, Math.cos(p) * Math.sin(y)).addScaledVector(this.v2, Math.sin(p));
-    c.up.copy(this.v2); c.near = clamp(eyeUnits(s.eyeAltitudeM) * 0.25, 0.002, 0.3); c.far = 420; c.fov = this.eyeFov * (c.aspect < 1 ? 1.15 : 1); c.updateProjectionMatrix(); c.lookAt(this.v1);
+    c.up.copy(this.v2); c.near = clamp(eyeU * 0.25, 0.002, 0.3); c.far = Math.max(420, eyeU * 3 + 320); c.fov = this.eyeFov * (c.aspect < 1 ? 1.15 : 1); c.updateProjectionMatrix(); c.lookAt(this.v1);
   }
   private updateSky(eye: boolean, sim: boolean): void {
     const c = this.camera, u = this.surface!.uniforms, far = eye && this.s.eyeAltitudeM >= FAR_EYE_M, local = (eye && !far) || sim; let h = 0;
@@ -402,7 +472,16 @@ export class EarthEngine implements IEarthEngine {
       if (ptr.size >= 2) { const [a, b] = [...ptr.values()] as [{ x: number; y: number }, { x: number; y: number }]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch > 0) this.zoomBy(d / pinch); pinch = d; return; }
       if (this.orbDrag && this.lighthouse) { this.setSettings({ eyeAltitudeM: this.lighthouse.dragAltitude(this.s.eyeAltitudeM, -dy) }); return; }
       if (moved < 5) return; if (this.sim()) this.look(dx * 0.25, dy * 0.25);
-      else if (this.s.viewMode === 'eye') { const k = this.eyeFov / this.host.clientHeight; this.orbit(-dx * k, dy * k); }
+      else if (this.s.viewMode === 'eye') {
+        if (((e.buttons & 2) || e.shiftKey) && this.s.eyeAltitudeM < FAR_EYE_M) {
+          const spanKm = Math.max(2, Math.min(1800, this.s.eyeAltitudeM * 0.004 + 1.5));
+          const b = this.eyeYaw + Math.atan2(-dx, dy) * DEG;
+          this.setNpc(destination(this.npc, b, Math.hypot(dx, dy) * spanKm * 0.015));
+        } else {
+          const k = this.s.eyeAltitudeM >= FAR_EYE_M ? 0.35 : Math.max(0.22, (this.eyeFov / Math.max(320, this.host.clientHeight)) * 2.4);
+          this.orbit(-dx * k, dy * k);
+        }
+      }
       else if ((this.morph > 0.5 || this.dist < 140) && !(e.buttons & 2) && !e.shiftKey) this.pan(dx, dy); else this.orbit(-dx * 0.3, -dy * 0.25);
     }, o);
     const up = (e: PointerEvent): void => { if (ptr.delete(e.pointerId) && ptr.size === 0 && moved < 5 && !this.orbDrag && e.type === 'pointerup') this.tap(e.clientX, e.clientY); pinch = 0; };

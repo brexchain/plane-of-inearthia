@@ -26,11 +26,14 @@ export const fmtKm = (v: number): string => `${Math.round(v).toLocaleString('en-
 export const fmtMeters = (m: number): string => (Math.abs(m) >= 1e6 ? `${Math.round(m / 1000).toLocaleString('en-US')} km` : Math.abs(m) >= 10000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m).toLocaleString('en-US')} m`);
 export const fmtUtc = (ms: number): string => { const d = new Date(ms); return Number.isNaN(d.getTime()) ? '—' : `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })} ${d.toISOString().slice(11, 16)}`; };
 
-export function Btn({ on, tone, wide, className, children, ...p }: { on?: boolean; tone?: 'amber' | 'red'; wide?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+export function Btn({ on, tone, wide, className, children, ...p }: { on?: boolean; tone?: 'amber' | 'red' | 'green' | 'crimson'; wide?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button type="button" aria-pressed={on} {...p} className={cx('h-8 min-w-8 shrink-0 inline-flex items-center justify-center gap-1 rounded-lg px-2 text-[12px] font-medium whitespace-nowrap border transition-colors disabled:opacity-40 cursor-pointer',
-      tone === 'red' ? 'border-red-400/40 bg-red-500/20 text-red-200 hover:bg-red-500/40' : tone === 'amber' ? 'border-amber-300/60 bg-amber-400 text-slate-950 hover:bg-amber-300'
-        : on ? 'border-sky-400/60 bg-sky-500/30 text-sky-100' : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/15', wide && 'w-full', className)}>{children}</button>
+      tone === 'red' ? 'border-red-400/40 bg-red-500/20 text-red-200 hover:bg-red-500/40'
+        : tone === 'crimson' ? 'border-red-300/70 bg-red-500 text-white hover:bg-red-400 font-semibold'
+          : tone === 'green' ? 'border-emerald-300/70 bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-semibold'
+            : tone === 'amber' ? 'border-amber-300/60 bg-amber-400 text-slate-950 hover:bg-amber-300'
+              : on ? 'border-sky-400/60 bg-sky-500/30 text-sky-100' : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/15', wide && 'w-full', className)}>{children}</button>
   );
 }
 export function CloseBtn({ onClick, label, testid, small }: { onClick: () => void; label: string; testid?: string; small?: boolean }) {

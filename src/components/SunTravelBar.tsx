@@ -18,8 +18,8 @@ export function SunTravelBar({ engine, snap, bare }: HudProps & { bare?: boolean
             className={cx(
               'inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide transition-colors',
               snap.playing
-                ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                : 'border border-amber-300/50 bg-amber-400/25 text-amber-100 hover:bg-amber-400/35',
+                ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35'
+                : 'border border-red-400/50 bg-red-500/25 text-red-200 hover:bg-red-500/35',
             )}
           >
             {snap.playing ? <Play size={9} fill="currentColor" /> : <Pause size={9} fill="currentColor" />}

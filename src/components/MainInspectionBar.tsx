@@ -1,6 +1,7 @@
 import { ChevronDown, Clock, CloudSun, Compass, Crosshair, Droplets, Eye, Globe2, Layers, Link2, LocateFixed, Map as MapIcon, MapPin, Maximize, Minimize, Minus, Mountain, Pause, Play, Route, Search, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EYE_ALTITUDES, type AnalemmaPreset, type HudProps } from '../types/earth';
+import { getZoomTier, stepZoomPreset } from '../engine/eyeCamera';
 import { FLIGHT_EXAG_MAX, FLIGHT_EXAG_MIN } from '../engine/flightRadarData';
 import { shadingStyleMeta } from '../engine/reliefShading';
 import { useShareView } from '../hooks/useShareView';
@@ -23,7 +24,7 @@ const ALT_MAX = Math.log10(149597870700), toSlider = (m: number): number => (m <
 
 export function MainInspectionBar({ engine, snap }: HudProps) {
   const { prefs, setPrefs, panel, setPanel, menu, setMenu, notify } = useHudUi(), s = snap.settings, [full, toggleFull] = useFullscreen(), [stops, setStops] = useState<Stop[]>([]), shareView = useShareView();
-  const speedLabel = SPEED_OPTS.find((o) => Number(o.id) === snap.speed)?.label ?? `${snap.speed}×`, alt = EYE_ALTITUDES.find((a) => a.meters === s.eyeAltitudeM);
+  const speedLabel = SPEED_OPTS.find((o) => Number(o.id) === snap.speed)?.label ?? `${snap.speed}×`, alt = EYE_ALTITUDES.find((a) => a.meters === s.eyeAltitudeM), zoomTier = getZoomTier(s.eyeAltitudeM);
   useEffect(() => {
     const f = (e: KeyboardEvent): void => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (prefs.bar !== 'open') setPrefs({ bar: 'open' }); setMenu(menu === 'jump' ? null : 'jump'); } };
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);
@@ -34,7 +35,7 @@ export function MainInspectionBar({ engine, snap }: HudProps) {
   };
   const analemma = (v: AnalemmaPreset): void => engine.setSettings(v === 'off' ? { analemma: v } : { analemma: v, projection: v.endsWith('Globe') ? 'globe' : 'plane' });
   const fsBtn = <Btn data-testid="btn-fullscreen" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} on={full} onClick={toggleFull}>{full ? <Minimize size={15} /> : <Maximize size={15} />}</Btn>;
-  const playBtn = <Btn data-testid="btn-play" tone="amber" className="!px-2.5" aria-label={snap.playing ? 'Pause time' : 'Play time'} onClick={() => engine.setPlaying(!snap.playing)}>{snap.playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}<span className="hidden md:inline">{snap.playing ? 'Pause' : 'Play'}</span></Btn>;
+  const playBtn = <Btn data-testid="btn-play" tone={snap.playing ? 'crimson' : 'green'} className="!px-2.5" aria-label={snap.playing ? 'Pause time' : 'Play time'} onClick={() => engine.setPlaying(!snap.playing)}>{snap.playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}<span className="hidden md:inline">{snap.playing ? 'Pause' : 'Play'}</span></Btn>;
 
   if (prefs.bar !== 'open') return (
     <>
@@ -89,9 +90,73 @@ export function MainInspectionBar({ engine, snap }: HudProps) {
           <div data-testid="bar-row-2" className={ROW}>
             <div className={SCROLL} onScroll={() => { if (menu) setMenu(null); }}>
               <span role="group" aria-label="View" className="flex shrink-0 gap-0.5"><Btn on={s.viewMode === 'map'} data-testid="view-map" onClick={() => engine.setSettings({ viewMode: 'map' })}><MapIcon size={14} />Map</Btn><Btn on={s.viewMode === 'eye'} data-testid="view-eye" onClick={() => engine.setSettings({ viewMode: 'eye' })}><Eye size={14} />Eye</Btn></span>
-              <Dropdown name="altitude" testid="dd-altitude" ariaLabel="Eye altitude" width={240} label={<><Mountain size={14} />{alt ? alt.label : fmtMeters(s.eyeAltitudeM)}</>}>
-                {EYE_ALTITUDES.map((a) => <Btn key={a.id} wide on={a.meters === s.eyeAltitudeM} className="mb-1 !justify-between" onClick={() => { engine.setSettings({ eyeAltitudeM: a.meters, viewMode: 'eye' }); setMenu(null); }}><span>{a.label}</span><span className="text-slate-400">{fmtMeters(a.meters)}</span></Btn>)}
-                <label className="block px-1 pt-1 text-[11px] text-slate-400">Any height: {fmtMeters(s.eyeAltitudeM)}<input type="range" min={0} max={1000} value={toSlider(s.eyeAltitudeM)} onChange={(e) => engine.setSettings({ eyeAltitudeM: fromSlider(Number(e.target.value)) })} className="h-7 w-full accent-sky-400" /></label>
+              <Dropdown
+                name="altitude"
+                testid="dd-altitude"
+                ariaLabel={`Zoom & eye altitude level ${zoomTier.tier} of ${zoomTier.total}: ${alt ? alt.label : fmtMeters(s.eyeAltitudeM)}`}
+                width={292}
+                on={s.viewMode === 'eye'}
+                label={
+                  <span className="inline-flex items-center gap-1.5" title="8 zoom & altitude levels — click to pick Walking through Sun, or scroll wheel to zoom">
+                    <span aria-hidden className="inline-flex h-3.5 items-end gap-[2px]">
+                      {EYE_ALTITUDES.map((lvl, i) => (
+                        <span
+                          key={lvl.id}
+                          style={{ height: `${32 + i * 9}%` }}
+                          className={cx(
+                            'w-[2.5px] rounded-[1px] transition-colors',
+                            i < zoomTier.tier
+                              ? (i >= 5 ? 'bg-amber-300' : 'bg-sky-300')
+                              : 'bg-white/25',
+                          )}
+                        />
+                      ))}
+                    </span>
+                    <span className="font-medium">{alt ? alt.label : fmtMeters(s.eyeAltitudeM)}</span>
+                    <span className="tabular-nums text-[10px] font-semibold text-sky-300/90">{zoomTier.tier}/{zoomTier.total}</span>
+                  </span>
+                }
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-1 px-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-sky-300/90">Zoom Levels (1–8)</span>
+                  <span className="tabular-nums text-[11px] text-slate-400">{fmtMeters(s.eyeAltitudeM)}</span>
+                </div>
+                <div className="mb-2 grid grid-cols-2 gap-1">
+                  <Btn data-testid="zoom-step-down" disabled={zoomTier.tier <= 1 && zoomTier.exact} onClick={() => engine.setSettings({ eyeAltitudeM: stepZoomPreset(s.eyeAltitudeM, -1), viewMode: 'eye' })}>− Lower / Closer</Btn>
+                  <Btn data-testid="zoom-step-up" disabled={zoomTier.tier >= zoomTier.total && zoomTier.exact} onClick={() => engine.setSettings({ eyeAltitudeM: stepZoomPreset(s.eyeAltitudeM, 1), viewMode: 'eye' })}>+ Higher / Out</Btn>
+                </div>
+                <div className="grid grid-cols-1 gap-1">
+                  {EYE_ALTITUDES.map((a, i) => {
+                    const active = a.meters === s.eyeAltitudeM && s.viewMode === 'eye';
+                    return (
+                      <Btn
+                        key={a.id}
+                        data-testid={`zoom-level-${a.id}`}
+                        wide
+                        on={active}
+                        className="!justify-between"
+                        onClick={() => { engine.setSettings({ eyeAltitudeM: a.meters, viewMode: 'eye' }); setMenu(null); }}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={cx('inline-block w-4 text-left tabular-nums text-[10px] font-bold', i >= 5 ? 'text-amber-300' : 'text-sky-300')}>{i + 1}</span>
+                          <span>{a.label}</span>
+                        </span>
+                        <span className="tabular-nums text-slate-400">{a.id === 'sun' ? '1 au' : fmtMeters(a.meters)}</span>
+                      </Btn>
+                    );
+                  })}
+                </div>
+                <label className="block px-1 pt-2 text-[11px] text-slate-400">
+                  Continuous altitude: {fmtMeters(s.eyeAltitudeM)}
+                  <input type="range" min={0} max={1000} value={toSlider(s.eyeAltitudeM)} onChange={(e) => engine.setSettings({ eyeAltitudeM: fromSlider(Number(e.target.value)), viewMode: 'eye' })} className="h-7 w-full accent-sky-400" />
+                </label>
+                {s.viewMode === 'eye' && (
+                  <div className="mt-1 grid grid-cols-2 gap-1 border-t border-white/10 pt-2">
+                    <Btn data-testid="btn-eye-reset-angle" onClick={() => engine.resetLook()}>Reset angle</Btn>
+                    <Btn data-testid="btn-eye-to-map" onClick={() => { engine.setSettings({ viewMode: 'map' }); setMenu(null); }}>Map overview</Btn>
+                  </div>
+                )}
+                <p className="px-1 pt-1.5 text-[10px] leading-snug text-slate-400">Drag to view any 3D angle · Scroll wheel zooms in or pulls out into space.</p>
               </Dropdown>
               <Dropdown name="tilt" testid="dd-tilt" ariaLabel="Tilt and focus" width={230} label={<><SlidersHorizontal size={14} />Tilt {Math.round(s.tiltDeg)}°</>}>
                 <label className="block px-1 text-[11px] text-slate-400">Camera tilt<input type="range" min={0} max={85} value={s.tiltDeg} onChange={(e) => engine.setSettings({ tiltDeg: Number(e.target.value) })} className="h-7 w-full accent-sky-400" /></label>
