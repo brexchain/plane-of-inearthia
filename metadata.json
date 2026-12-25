@@ -1,0 +1,6 @@
+{
+  "name": "Plane of Inertia",
+  "description": "Drained 3D relief Earth & sky atlas: Eduard Warm, Swiss Imhof & Patterson shading up to 500×, globe-to-disk morph, live UTC Sun/Moon analemma, polar flight radar, themed tours & shareable links.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

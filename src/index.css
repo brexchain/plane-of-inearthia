@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+:root {
+  --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px);
+  /* below the two header rows / above the mobile bottom bar */
+  --hud-top: calc(88px + var(--sat)); --hud-bottom: calc(64px + var(--sab));
+}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #050912; color: #e6eefb; font-family: ui-sans-serif, system-ui, sans-serif; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+
+/* ── slots: mobile first. Sheets and cards share the lower half, live readouts the upper left, compass the upper right. */
+.hud-sheet { position: fixed; z-index: 35; left: 8px; right: 8px; bottom: calc(var(--hud-bottom) + 4px); max-height: min(66dvh, calc(100dvh - var(--hud-top) - var(--hud-bottom) - 12px)); }
+.hud-card { position: fixed; z-index: 30; left: 8px; right: 8px; bottom: calc(var(--hud-bottom) + 4px); max-height: clamp(220px, 100dvh - 462px, 46dvh); display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; }
+.hud-info { position: fixed; z-index: 25; left: 8px; top: var(--hud-top); width: min(252px, calc(100vw - 138px)); max-height: calc(54dvh - 168px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+/* Slots own the position: a panel that also positions itself is laid out in flow here. */
+.hud-info > *, .hud-card > * { position: static !important; inset: auto !important; transform: none !important; translate: none !important; width: 100% !important; max-width: none !important; margin: 0 !important; }
+.hud-info > * { pointer-events: auto; flex-shrink: 0; max-height: none !important; }
+.hud-steer { position: fixed; z-index: 24; left: 0; right: 0; bottom: calc(var(--hud-bottom) + 8px); pointer-events: none; }
+@media (min-width: 768px) {
+  .hud-sheet { left: 64px; right: auto; bottom: auto; top: var(--hud-top); width: 360px; max-height: calc(100dvh - var(--hud-top) - 12px); }
+  .hud-card { left: 64px; right: auto; bottom: auto; top: var(--hud-top); width: 360px; max-height: calc(100dvh - var(--hud-top) - 12px); }
+  .hud-info { left: auto; right: 8px; top: auto; bottom: 8px; width: 288px; max-height: calc(100dvh - 430px); }
+  .hud-steer { bottom: 104px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }

@@ -1,0 +1,25 @@
+/** Record voyages. Times are the published ones; tracks are approximate course lines, not GPS logs. */
+import type { ExternalLink, LatLon } from '../types/earth';
+export interface YachtVoyage { id: string; title: string; boat: string; skipper: string; crew: string; finished: string; time: string; days: number; route: string; facts: string[]; track: LatLon[]; color: string; links: ExternalLink[] }
+const p = (...n: number[]): LatLon[] => { const o: LatLon[] = []; for (let i = 0; i < n.length; i += 2) o.push({ lat: n[i]!, lon: n[i + 1]! }); return o; };
+const wiki = (t: string, label = 'Wikipedia'): ExternalLink => ({ label, url: `https://en.wikipedia.org/wiki/${t}`, kind: 'info' });
+const SOUTH = [-38, -20, -44, 20, -48, 50, -51, 80, -54, 110, -56, 145, -57, 175, -58, -150, -58, -120, -57.5, -90, -57, -67.3, -50, -52, -35, -35, -15, -31, 2, -29, 20, -36, 38, -28] as const;
+export const YACHT_VOYAGES: YachtVoyage[] = [
+  { id: 'jules-verne-2026', title: 'Jules Verne Trophy record', boat: 'Sodebo Ultim 3', skipper: 'Thomas Coville', crew: 'Crew of 7', finished: '2026-01-25', time: '40 d 10 h 45 min 50 s', days: 40.449, route: 'Ushant → Good Hope → Leeuwin → Horn → Ushant',
+    facts: ['Improved the 2017 mark of IDEC Sport by 12 h 44 min.', 'Non-stop around the three great southern capes. The Southern Ocean leg circles Antarctica in about three weeks.', 'On the flat-disk projection that leg looks like the longest circle of all; real boat speeds match the globe distance.'],
+    track: p(48.45, -5.2, 38, -17, 20, -25, 3, -28, -18, -34, ...SOUTH, 48.45, -5.2), color: '#fbbf24', links: [{ label: 'Yachting World report', url: 'https://www.yachtingworld.com/all-latest-posts/around-the-world-record-broken-sodebo-takes-jules-verne-trophy-in-40d-10h-45m-161810', kind: 'info' }, wiki('Jules_Verne_Trophy')] },
+  { id: 'vendee-2025', title: 'Vendée Globe race record', boat: 'Macif Santé Prévoyance', skipper: 'Charlie Dalin', crew: 'Solo', finished: '2025-01-14', time: '64 d 19 h 22 min 49 s', days: 64.807, route: 'Les Sables-d’Olonne → three capes → Les Sables-d’Olonne',
+    facts: ['Solo, non-stop and without assistance on a 60-foot IMOCA monohull.', 'Beat the previous race record of Armel Le Cléac’h (74 d 3 h 35 min, 2017) by more than nine days.'],
+    track: p(46.5, -1.8, 41, -14, 22, -27, 3, -29.5, -17, -35.5, ...SOUTH, 46.5, -1.8), color: '#38bdf8', links: [wiki('Vendée_Globe'), { label: 'vendeeglobe.org', url: 'https://www.vendeeglobe.org/en', kind: 'info' }] },
+  { id: 'gabart-2017', title: 'Solo round-the-world record of 2017', boat: 'MACIF', skipper: 'François Gabart', crew: 'Solo', finished: '2017-12-17', time: '42 d 16 h 40 min 35 s', days: 42.695, route: 'Ushant → three capes → Ushant',
+    facts: ['Took more than six days off Thomas Coville’s 2016 solo time.', 'Sailed on a 30-metre trimaran.'],
+    track: p(48.45, -5.2, 36, -19, 18, -27, 2, -30, -20, -33, ...SOUTH, 48.45, -5.2), color: '#a78bfa', links: [wiki('François_Gabart'), { label: 'NPR report', url: 'https://www.npr.org/sections/thetwo-way/2017/12/18/571590996/around-the-world-in-42-days-frenchman-sets-new-sailing-record', kind: 'info' }] },
+  { id: 'knox-johnston-1969', title: 'First solo non-stop circumnavigation', boat: 'Suhaili', skipper: 'Robin Knox-Johnston', crew: 'Solo', finished: '1969-04-22', time: '312 days', days: 312, route: 'Falmouth → three capes → Falmouth',
+    facts: ['The only finisher of the 1968–69 Sunday Times Golden Globe Race.', 'Suhaili is a 32-foot (9.8 m) ketch.'], track: p(50.1, -5, 35, -20, 10, -26, -15, -28, ...SOUTH, 50.1, -5), color: '#f472b6', links: [wiki('Robin_Knox-Johnston'), wiki('Sunday_Times_Golden_Globe_Race', 'Golden Globe Race')] },
+  { id: 'atlantic-2009', title: 'West–east transatlantic record of 2009', boat: 'Banque Populaire V', skipper: 'Pascal Bidégorry', crew: 'Crewed', finished: '2009-08-02', time: '3 d 15 h 25 min 48 s', days: 3.643, route: 'Ambrose Light (New York) → Lizard Point',
+    facts: ['On the same crossing the 40-metre trimaran covered 908.2 nautical miles in 24 hours.'], track: p(40.5, -73.8, 41.5, -60, 44, -45, 47, -28, 49, -14, 49.9, -5.2), color: '#34d399', links: [wiki('Transatlantic_sailing_record')] },
+  { id: 'rhum-2022', title: 'Route du Rhum race record', boat: 'Maxi Edmond de Rothschild', skipper: 'Charles Caudrelier', crew: 'Solo', finished: '2022-11-16', time: '6 d 19 h 47 min 25 s', days: 6.825, route: 'Saint-Malo → Pointe-à-Pitre',
+    facts: ['The solo race from Brittany to Guadeloupe is held every four years.'], track: p(48.65, -2, 48.7, -6, 42, -17, 34, -27, 25, -40, 18, -55, 16.3, -61.5), color: '#fb923c', links: [wiki('Route_du_Rhum')] },
+  { id: 'hobart-2017', title: 'Sydney–Hobart race record', boat: 'LDV Comanche', skipper: 'Jim Cooney', crew: 'Crewed', finished: '2017-12-27', time: '1 d 9 h 15 min 24 s', days: 1.386, route: 'Sydney → Hobart, 628 nautical miles',
+    facts: ['Starts every year on 26 December and crosses Bass Strait.'], track: p(-33.85, 151.27, -36, 150.7, -39, 149.6, -42, 148.7, -43.1, 147.9, -42.9, 147.35), color: '#22d3ee', links: [wiki('Sydney_to_Hobart_Yacht_Race')] },
+];

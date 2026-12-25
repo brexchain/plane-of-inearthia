@@ -1,0 +1,11 @@
+# Plane of Inertia — working rules
+- Contract: `src/types/earth.ts`, `src/engine/projection.ts`, `src/engine/modules.ts`, `src/engine/elevation.ts`, `borders.ts`, configs and package.json are lead-owned. Do not edit them; report what you need instead.
+- Keep every exported name/signature that a stub had. Edit only files you own; adding new helper files with a clear prefix is fine.
+- Strict TS, no `any`, no enums/parameter properties (`erasableSyntaxOnly`). Unit tests: `node --test tests/unit/*.test.ts` (relative imports of runtime values reached by tests need `.ts`).
+- No allocation in `update()`; DOM labels are created once and moved with `transform`; hide them when behind the globe/off-screen. Build layers lazily on first show, dispose properly.
+- 1 unit = 200.15 km (`KM_PER_UNIT`). Earth-attached objects go in `ctx.world` (local coordinates from `ctx.project`), re-projected in `onMorph`.
+- Clickable DOM labels: `pointer-events:auto`, a real `<button>`, `data-testid="label-<kind>-<id>"`, call `ctx.select`.
+- Truthfulness: facts, coordinates and dates must be right; leave out what you are not sure of. Never invent live data: anything simulated, illustrative or folklore is labelled so in the UI (e.g. Kobayashi lands = map lore, flat disk = projection/visualisation). External links are deep links, never invented IDs.
+- Offline/blocked network must degrade gracefully (Open-Meteo is blocked in this sandbox: mock it when testing).
+- HUD look: translucent dark panels (`bg-slate-950/80 backdrop-blur border border-white/10 rounded-xl`), sky/amber accents, 11–13 px text, touch targets ≥ 32 px (44 px for primary mobile controls), `aria-label` on icon buttons, red × to close.
+- Dev server for screenshots: http://localhost:5170 (already running, shared, leave it alone). `NODE_PATH=$(npm root -g) node tests/e2e/shot.mjs URL out.png 390x844 "js using e" waitMs`.
