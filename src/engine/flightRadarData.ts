@@ -6,6 +6,7 @@
  */
 import type { FlightPhase, LatLon, RadarAircraft } from '../types/earth.ts';
 import { clamp, DEG, KM_PER_UNIT, RAD, bearingDeg, flatChordKm, greatCircleKm } from './projection.ts';
+import { compareJetRoute, jetWindAt, type JetRouteComparison, type JetWindSample } from './jetStreamData.ts';
 import { seabedDisplacementFactor, surfaceElevationForMode } from './vehicleLod.ts';
 
 export const DAILY_FLIGHT_COUNT = 1400;
@@ -281,13 +282,13 @@ export const RADAR_HUBS: readonly RadarHub[] = [
   h('NRT', 'Tokyo Narita', 'Japan', 'JP', 35.7647, 140.3864, 43, 9, 7),
   h('PER', 'Perth', 'Australia', 'AU', -31.9403, 115.9669, 20, 8, 5),
   h('MEL', 'Melbourne', 'Australia', 'AU', -37.669, 144.841, 132, 11, 5),
-  h('AKL', 'Auckland', 'New Zealand', 'NZ', -37.0081, 174.7917, 7, 13, 5),
+  h('AKL', 'Auckland', 'New Zealand', 'NZ', -37.0081, 174.7917, 7, 13, 6, true),
 ];
 
 export const FEATURED_HUBS: readonly RadarHub[] = RADAR_HUBS.filter((x) => x.featured);
 export const HUB_BY_IATA: Readonly<Record<string, RadarHub>> = Object.fromEntries(RADAR_HUBS.map((x) => [x.iata, x]));
 
-/** Real-world polar & iconic ultra-long-haul routes guaranteed to be present in the 24h Day set. */
+/** Real-world polar & iconic ultra-long-haul / jet-stream routes guaranteed in the 24h Day set. */
 const PINNED_PAIRS: readonly [string, string, string, string, string][] = [
   ['DXB', 'SFO', 'UAE', 'Emirates', 'A388'],
   ['SFO', 'DXB', 'UAE', 'Emirates', 'A388'],
@@ -305,6 +306,16 @@ const PINNED_PAIRS: readonly [string, string, string, string, string][] = [
   ['ICN', 'JFK', 'KAL', 'Korean Air', 'A359'],
   ['PER', 'LHR', 'QFA', 'Qantas', 'B789'],
   ['SYD', 'SCL', 'QFA', 'Qantas', 'B789'],
+  ['SCL', 'SYD', 'LAN', 'LATAM', 'B789'],
+  ['SCL', 'AKL', 'LAN', 'LATAM', 'B789'],
+  ['AKL', 'SCL', 'ANZ', 'Air New Zealand', 'B789'],
+  ['SCL', 'MEL', 'LAN', 'LATAM', 'B789'],
+  ['MEL', 'SCL', 'QFA', 'Qantas', 'B789'],
+  ['JFK', 'LHR', 'BAW', 'British Airways', 'A35K'],
+  ['LHR', 'JFK', 'BAW', 'British Airways', 'B77W'],
+  ['HND', 'LAX', 'ANA', 'All Nippon Airways', 'B77W'],
+  ['LAX', 'HND', 'UAL', 'United Airlines', 'B789'],
+  ['SYD', 'JNB', 'QFA', 'Qantas', 'A388'],
   ['DXB', 'AKL', 'UAE', 'Emirates', 'A388'],
   ['AKL', 'DOH', 'QTR', 'Qatar Airways', 'A35K'],
   ['VIE', 'NRT', 'AUA', 'Austrian Airlines', 'B772'],
@@ -510,7 +521,13 @@ export function sampleDayFlight(f: DayFlightDef, waveTimeSec: number, out: Radar
     ? flightAltitudeAtProgress(p, f.distanceKm, f.cruiseAltM, f.from.elevM, f.to.elevM)
     : { altM: f.from.elevM, phase: 'ground' as FlightPhase, verticalRateMs: 0 };
 
-  const speedKmh = !active ? 0 : prof.phase === 'climb' ? f.cruiseKmh * 0.72 : prof.phase === 'descent' ? f.cruiseKmh * 0.68 : f.cruiseKmh;
+  const headingClean = Number.isFinite(hdg) ? hdg : 0;
+  const wind = active && prof.phase === 'cruise' ? jetWindAt(_tmpA.lat, _tmpA.lon, headingClean) : null;
+  const windDelta = wind ? wind.tailwindKmh * 0.85 : 0;
+  const speedKmh = !active ? 0
+    : prof.phase === 'climb' ? f.cruiseKmh * 0.72
+      : prof.phase === 'descent' ? f.cruiseKmh * 0.68
+        : clamp(f.cruiseKmh + windDelta, 640, 1180);
 
   out.id = f.id;
   out.callsign = f.callsign;
@@ -561,7 +578,7 @@ export function searchRadarAircraft(
   for (let i = 0; i < items.length; i++) {
     const f = items[i]!;
     if (f.phase === 'ground') continue;
-    if (polarOnly && !f.isPolar && Math.abs(f.lat) < POLAR_LAT_DEG) continue;
+    if (polarOnly && !f.isPolar && f.lat < POLAR_LAT_DEG) continue;
     if (hub && f.from !== hub && f.to !== hub) {
       // For live ADS-B aircraft without destination airport codes, match by proximity (within 1,600 km of the hub)
       const hPos = HUB_BY_IATA[hub];
@@ -585,3 +602,30 @@ export function formatWaveClock(sec: number): string {
   const ss = s % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
+
+export interface JetFlightDetails {
+  wind: JetWindSample;
+  tasKmh: number;
+  comparison: JetRouteComparison | null;
+  fromHub: RadarHub | null;
+  toHub: RadarHub | null;
+}
+
+/** Compute live jet wind & Direct vs Jet-Optimized comparison for any radar aircraft. */
+export function getJetFlightDetails(f: RadarAircraft): JetFlightDetails {
+  const wind = jetWindAt(f.lat, f.lon, f.headingDeg);
+  const fromHub = f.from ? (HUB_BY_IATA[f.from] ?? null) : null;
+  const toHub = f.to ? (HUB_BY_IATA[f.to] ?? null) : null;
+  const dayDef = f.source === 'day24h' ? DAY_FLIGHTS.find((x) => x.id === f.id) : undefined;
+  const tasKmh = dayDef ? Math.round(dayDef.cruiseKmh) : Math.max(760, Math.round(f.speedKmh - wind.tailwindKmh * 0.85));
+  const comparison = fromHub && toHub ? compareJetRoute(fromHub, toHub, tasKmh) : null;
+  return { wind, tasKmh, comparison, fromHub, toHub };
+}
+
+/** Find a scheduled 24h flight matching an origin→destination IATA pair. */
+export function findDayFlightPair(fromIata: string, toIata: string): DayFlightDef | undefined {
+  const f = fromIata.toUpperCase();
+  const t = toIata.toUpperCase();
+  return DAY_FLIGHTS.find((x) => x.from.iata === f && x.to.iata === t);
+}
+

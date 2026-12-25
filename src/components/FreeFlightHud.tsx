@@ -1,11 +1,14 @@
 /** Thin HUD for GTAiroplane 6: telemetry, camera switcher, touch controls, gyro pill, quests and badges. */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
-import { Award, ChevronsUp, Maximize, Minus, Navigation, Pause, Play, Plus, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import { Award, ChevronsUp, Map as MapIcon, Maximize, Minus, Navigation, Pause, Play, Plus, RotateCcw, Smartphone, Volume2, VolumeX, Wind, X } from 'lucide-react';
 import { AIRCRAFT, BADGES, LANDMARKS, QUESTS } from '../data/flightCatalog';
+import { jetWindAt } from '../engine/jetStreamData';
 import { AIRCRAFT_IDS, FLIGHT_CAMERAS, type FlightCamera, type FlightStart, type HudProps, type IEarthEngine, type QuestCategory } from '../types/earth';
 import { requestGyroPermission, useMobileFlightGyro } from '../hooks/useMobileFlightGyro';
+import { CameraTiltCard, FlightMiniMapCard } from './FlightSidePanel';
 
 const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches;
+const isNarrow = (): boolean => matchMedia('(max-width: 767px)').matches;
 /** Call inside a click: permission and fullscreen both need the user gesture. */
 export function launchFlight(engine: IEarthEngine, start: FlightStart): void {
   if (isTouch()) void requestGyroPermission().catch(() => undefined);
@@ -67,9 +70,17 @@ function Horizon({ pitch, roll }: { pitch: number; roll: number }) {
 }
 
 export function FreeFlightHud({ engine, snap }: HudProps) {
-  const f = snap.flight, gyro = useMobileFlightGyro(engine), [touch] = useState(isTouch), [log, setLog] = useState(false);
+  const f = snap.flight, gyro = useMobileFlightGyro(engine), [touch] = useState(isTouch), [narrow, setNarrow] = useState(isNarrow), [log, setLog] = useState(false);
+  const [tiltOpen, setTiltOpen] = useState(() => !(isTouch() || isNarrow()));
+  const [miniOpen, setMiniOpen] = useState(() => !(isTouch() || isNarrow()));
   useKeyboard(engine);
   const { enable } = gyro;
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 767px)');
+    const onChange = (): void => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   useEffect(() => { if (touch) void enable(); }, [touch, enable]);
   useEffect(() => { const h = (): void => { if (document.hidden) engine.flight.setPaused(true); }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); }, [engine]);
   const { disable } = gyro;
@@ -89,6 +100,7 @@ export function FreeFlightHud({ engine, snap }: HudProps) {
           </select>
           <button className={btn} aria-label={f.paused ? 'Resume' : 'Pause'} onClick={() => engine.flight.setPaused(!f.paused)}>{f.paused ? <Play size={17} /> : <Pause size={17} />}</button>
           <button className={btn} aria-label={f.muted ? 'Unmute' : 'Mute'} onClick={() => engine.flight.setMuted(!f.muted)}>{f.muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
+          <button data-testid="flight-jets-toggle" className={`${btn} ${snap.settings.showJetStreams ? 'bg-amber-400/25 text-amber-200' : ''}`} aria-label="Toggle Jet Streams wind flow" title="Jet streams & wind flow" onClick={() => engine.setSettings({ showJetStreams: !snap.settings.showJetStreams })}><Wind size={16} /></button>
           <button className={btn} aria-label="Quests and badges" aria-expanded={log} onClick={() => setLog(!log)}><span className="flex items-center gap-1 px-1 tabular-nums"><Award size={17} className="text-amber-300" />{f.discovered}/{f.totalLandmarks}</span></button>
           {!document.fullscreenElement && document.documentElement.requestFullscreen !== undefined && <button className={btn} aria-label="Fullscreen" onClick={() => { void document.documentElement.requestFullscreen().catch(() => undefined); }}><Maximize size={16} /></button>}
           <button className={`${btn} bg-red-600/90 hover:bg-red-500`} aria-label="Exit flight" data-testid="flight-exit" onClick={exit}><X size={18} /></button>
@@ -101,7 +113,42 @@ export function FreeFlightHud({ engine, snap }: HudProps) {
         {f.paused && <div className={`${panel} px-4 py-2 font-semibold text-sm`}>Paused</div>}
       </div>
 
-      {log && <div className={`${panel} pointer-events-auto absolute right-2 top-28 w-64 max-h-[50vh] overflow-y-auto no-scrollbar p-3 bg-slate-950/90`}>
+      {/* Right-side Camera Tilt + Flight Mini-Map directly below it */}
+      <div className="fixed right-2 top-[max(5.5rem,calc(env(safe-area-inset-top)+5rem))] lg:top-[max(.5rem,env(safe-area-inset-top))] z-30 flex max-h-[calc(100dvh-11rem)] lg:max-h-[calc(100dvh-1rem)] flex-col items-end gap-1.5 overflow-y-auto no-scrollbar pointer-events-none">
+        <CameraTiltCard
+          tiltDeg={f.tiltDeg}
+          onChangeTilt={(deg) => engine.flight.setTilt(deg)}
+          open={tiltOpen}
+          onToggleOpen={setTiltOpen}
+          wide={miniOpen}
+        />
+        {miniOpen ? (
+          <div className="flex flex-col items-end gap-1 pointer-events-none">
+            <FlightMiniMapCard engine={engine} snap={snap} mode="freeFlight" />
+            {(touch || narrow) && (
+              <button
+                type="button"
+                data-testid="minimap-close"
+                onClick={() => setMiniOpen(false)}
+                className="pointer-events-auto rounded-full border border-white/15 bg-slate-950/85 px-2.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+              >
+                Hide Mini-Map
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="minimap-open"
+            onClick={() => setMiniOpen(true)}
+            className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-white/10 bg-slate-950/85 px-2.5 text-[11px] text-sky-200 backdrop-blur-md hover:bg-slate-800"
+          >
+            <MapIcon size={13} />Mini-Map
+          </button>
+        )}
+      </div>
+
+      {log && <div className={`${panel} pointer-events-auto absolute left-2 top-24 w-64 max-h-[55vh] overflow-y-auto no-scrollbar p-3 bg-slate-950/90`}>
         <div className="flex items-center justify-between mb-1"><b className="text-[13px]">Landmark quests</b><button className={btn} aria-label="Close quests" onClick={() => setLog(false)}><X size={15} className="text-red-400" /></button></div>
         <div className="flex flex-wrap gap-1 mb-3">{([null, ...Object.keys(QUESTS)] as (QuestCategory | null)[]).map((q) => <button key={q ?? 'all'} aria-pressed={f.questCategory === q} onClick={() => engine.flight.setQuestCategory(q)} className={`h-8 px-2.5 rounded-lg border ${f.questCategory === q ? 'bg-amber-400 text-slate-950 border-amber-300' : 'border-white/15 hover:bg-white/10'}`}>{q ? QUESTS[q].label : 'All'}</button>)}</div>
         <b className="text-[13px]">Badges {f.badges.length}/{BADGES.length}</b>
@@ -130,7 +177,12 @@ export function FreeFlightHud({ engine, snap }: HudProps) {
           <div title="Travel over the map is sped up so continents take minutes, not hours"><Stat k="Time ×" v={km(spec.timeCompression)} /></div>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] bg-slate-950/60 rounded-lg px-2 py-0.5">
+          {f.route && <span className="font-semibold text-rose-300">{f.route.fromIata} → {f.route.toIata}</span>}
           {f.nearest ? <><Navigation size={13} className="text-amber-300 shrink-0" style={{ transform: `rotate(${f.nearest.bearingDeg - f.headingDeg - 45}deg)` }} /><span>{f.nearest.name} · {km(f.nearest.distanceKm)} km{inQuest > 0 && f.questCategory ? ` · ${QUESTS[f.questCategory].label}` : ''}</span></> : <span>All landmarks found</span>}
+          {(() => {
+            const w = jetWindAt(f.lat, f.lon, f.headingDeg);
+            return <span className="border-l border-white/15 pl-1.5 tabular-nums text-sky-200">{w.beltShort} {w.dirLabel} {w.windSpeedKmh} km/h</span>;
+          })()}
           <span className="border-l border-white/15 pl-1.5 text-amber-200/90 tabular-nums" data-testid="flight-lod-badge">{snap.vehicleLod.label} · {snap.vehicleLod.maxCities}c/{snap.vehicleLod.maxPeaks}p</span>
         </div>
         {!touch && <div className="text-[11px] text-slate-300 bg-slate-950/50 rounded px-2">A/D steer · ↑/↓ or Q/E pitch · W/S throttle · Space boost · C camera · R reset look · P pause · M mute · drag/wheel to look and zoom</div>}

@@ -254,6 +254,17 @@ export class EarthEngine implements IEarthEngine {
     }
     this.distTarget = clamp(this.distTarget / f, 1.2, 620);
   }
+  zoomToDistance(distance: number): void {
+    const sim = this.sim();
+    if (sim) return;
+    this.fly = null;
+    if (this.s.viewMode === 'eye') {
+      this.s = { ...this.s, viewMode: 'map' };
+      this.applySettings();
+    }
+    this.distTarget = clamp(distance, 1.2, 620);
+    this.emitSnapshot();
+  }
   resetView(): void { this.pitch = this.camera.aspect < 1 ? -12 : 0; if (this.s.viewMode === 'eye') { this.resetLook(); return; } if (this.morphTarget === 1) this.flyTo({ ...START_VIEW }, { distance: GLOBE_DIST, tiltDeg: 52, azDeg: START_VIEW.lon }); else this.flyTo({ lat: 90, lon: 0 }, { distance: HOME_DIST }); }
   /** Point the observer at whichever body is up, sun first. */
   private aimEye(): void { const a = altAz(this.npc, subSolar(this.time)), m = altAz(this.npc, subLunar(this.time)), t = a.altitude > -8 ? a : m.altitude > 0 ? m : null; this.eyeYaw = t ? t.azimuth : 0; this.eyePitch = t ? clamp(t.altitude - 30, 9, 58) : 12; this.eyeFov = 75; }
@@ -406,7 +417,11 @@ export class EarthEngine implements IEarthEngine {
         : 1.2;
       if (this.camera.position.y < localFloor) this.camera.position.y = localFloor;
     }
-    if (m > 0) this.v1.multiplyScalar(1 - wide * 0.85); else this.v1.addScaledVector(dir, clamp((this.dist - 150) / 80, 0, 1) * 13);
+    if (m > 0) this.v1.multiplyScalar(1 - wide * 0.85);
+    else {
+      const widePlane = clamp((this.dist - 140) / 70, 0, 1);
+      this.v1.multiplyScalar(1 - widePlane * 0.92).addScaledVector(dir, clamp((this.dist - 150) / 80, 0, 1) * 13 * (1 - widePlane * 0.5));
+    }
     // Fixed frame: the map camera does not follow the disk flip, so the underside turns into view
     this.camera.near = Math.max(0.02, d * 0.02); this.camera.far = d * 2 + 900; this.camera.fov = 45; this.camera.updateProjectionMatrix(); this.camera.lookAt(this.v1);
   }

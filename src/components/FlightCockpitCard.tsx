@@ -1,12 +1,17 @@
-import { Compass, Crosshair, Plane } from 'lucide-react';
+import { Compass, Crosshair, Maximize2, Plane, Wind } from 'lucide-react';
 import { FLIGHT_ROUTES, airport } from '../data/flights';
-import { flightHeightUnits } from '../engine/flightRadarData';
+import { flightHeightUnits, getJetFlightDetails } from '../engine/flightRadarData';
 import { CRUISE_KMH, blockHours, routeKm, simulateFlight } from '../engine/flightSchedule';
 import { KM_PER_UNIT, flatChordKm } from '../engine/projection';
 import type { CardProps } from '../types/earth';
 import { Facts, LayerCard, Stats, fmtKm } from './LayerCard';
+import { useHudUi } from './hudKit';
+
 const hm = (h: number): string => `${Math.floor(h)} h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')} min`;
+const hmShort = (m: number): string => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+
 export function FlightCockpitCard({ engine, snap, selection, onClose }: CardProps) {
+  const { setPrefs } = useHudUi();
   const radarFlight = engine.radar.getFlight(selection.id);
   if (radarFlight) {
     const f = radarFlight;
@@ -14,13 +19,16 @@ export function FlightCockpitCard({ engine, snap, selection, onClose }: CardProp
     const fl = Math.round((f.altM * 3.28084) / 100);
     const visKm = Math.round(flightHeightUnits(f.altM, exag) * KM_PER_UNIT);
     const following = snap.radar.followingId === f.id;
+    const details = getJetFlightDetails(f);
+    const cmp = details.comparison;
+    const windStr = details.wind.tailwindKmh >= 0 ? `+${details.wind.tailwindKmh} km/h tail` : `${details.wind.tailwindKmh} km/h head`;
     return (
       <LayerCard
         kind="flight"
         icon="✈️"
         title={f.callsign}
         subtitle={f.source === 'live' ? `${f.originCountry ?? 'Unknown'} · Live ADS-B` : `${f.airline} · ${f.from} ${f.fromCity} → ${f.to} ${f.toCity}`}
-        badge={f.source === 'live' ? { text: 'Live ADS-B track', tone: 'live' } : { text: f.isPolar ? `Polar route (${f.maxLatDeg.toFixed(1)}°N)` : '24h wave · simulated', tone: 'sim' }}
+        badge={f.source === 'live' ? { text: 'Live ADS-B track', tone: 'live' } : { text: f.isPolar ? `Polar route (${f.maxLatDeg.toFixed(1)}°N)` : `${details.wind.beltShort} · ${details.wind.dirLabel}`, tone: 'sim' }}
         onClose={onClose}
       >
         {f.source === 'day24h' && (
@@ -36,23 +44,86 @@ export function FlightCockpitCard({ engine, snap, selection, onClose }: CardProp
           rows={[
             ['True altitude', `${Math.round(f.altM).toLocaleString('en-US')} m (FL${fl})`],
             [`Rendered (${exag}×)`, `${visKm.toLocaleString('en-US')} km visual`],
-            ['Ground speed', `${Math.round(f.speedKmh)} km/h`],
-            ['Heading / Phase', `${Math.round(f.headingDeg)}° · ${f.phase}`],
-            ...(f.distanceKm > 0 ? [['Great circle', fmtKm(f.distanceKm)] as [string, string], ['Flat-disk chord', fmtKm(f.flatChordKm)] as [string, string], ['Max latitude', `${f.maxLatDeg.toFixed(1)}°${f.isPolar ? ' (Arctic polar)' : ''}`] as [string, string]] : []),
+            ['True airspeed (TAS)', `${details.tasKmh} km/h`],
+            ['Jet stream wind', `${details.wind.beltShort} (${details.wind.dirLabel}) · ${windStr}`],
+            ['Ground speed / Hdg', `${Math.round(f.speedKmh)} km/h · ${Math.round(f.headingDeg)}° · ${f.phase}`],
+            ...(cmp
+              ? [
+                  ['Direct great circle', `${fmtKm(cmp.directKm)} (${hmShort(cmp.directTimeMin)})`] as [string, string],
+                  ['Jet-curved wind route', `${fmtKm(cmp.jetRouteKm)} (+${cmp.extraDistanceKm} km → ${hmShort(cmp.jetTimeMin)})`] as [string, string],
+                  ['Flat-disk chord', fmtKm(cmp.flatChordKm)] as [string, string],
+                ]
+              : f.distanceKm > 0
+                ? [['Great circle', fmtKm(f.distanceKm)] as [string, string], ['Flat-disk chord', fmtKm(f.flatChordKm)] as [string, string]]
+                : []),
           ]}
         />
-        <div className="grid grid-cols-3 gap-1">
-          <button type="button" className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg bg-white/10 text-[12px] text-slate-100 hover:bg-white/20" onClick={() => engine.radar.focusFlight(f.id)}>
-            <Crosshair size={13} />Focus
+        {cmp && (
+          <div className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-2 py-1.5 text-[11px] leading-snug text-slate-200">
+            <div className="font-semibold text-rose-200">{cmp.strategyLabel}</div>
+            <p className="mt-0.5 text-slate-300">{cmp.explanation}</p>
+          </div>
+        )}
+        <div className="grid grid-cols-4 gap-1">
+          <button type="button" className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg bg-white/10 text-[11px] text-slate-100 hover:bg-white/20" onClick={() => engine.radar.focusFlight(f.id)}>
+            <Crosshair size={12} />Focus
           </button>
-          <button type="button" className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg text-[12px] ${following ? 'bg-sky-500/35 text-sky-100' : 'bg-white/10 text-slate-100 hover:bg-white/20'}`} onClick={() => engine.radar.setFollowing(following ? null : f.id)}>
-            <Compass size={13} />{following ? 'Unfollow' : 'Follow'}
+          <button
+            type="button"
+            className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg text-[11px] ${following ? 'bg-sky-500/35 text-sky-100' : 'bg-white/10 text-slate-100 hover:bg-white/20'}`}
+            onClick={() => {
+              const next = following ? null : f.id;
+              engine.radar.setFollowing(next);
+              if (next) {
+                engine.radar.focusFlight(f.id);
+                setPrefs({ gyro: true });
+              }
+            }}
+          >
+            <Compass size={12} />{following ? 'Unfollow' : 'Follow'}
           </button>
-          <button type="button" className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg bg-amber-400 text-[12px] font-semibold text-slate-950 hover:bg-amber-300" onClick={() => { engine.setSettings({ showFlights: true }); engine.startFlight({ aircraft: 'airliner', lat: f.lat, lon: f.lon, headingDeg: f.headingDeg }); }}>
-            <Plane size={13} />Fly
+          <button
+            type="button"
+            className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg bg-white/10 text-[11px] text-slate-100 hover:bg-white/20"
+            onClick={() => engine.zoomToDistance(snap.settings.projection === 'plane' ? 238 : 118)}
+          >
+            <Maximize2 size={12} />Max
+          </button>
+          <button
+            type="button"
+            className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg bg-amber-400 text-[11px] font-semibold text-slate-950 hover:bg-amber-300"
+            onClick={() => {
+              engine.setSettings({ showFlights: true, showJetStreams: true });
+              engine.startFlight({
+                aircraft: 'airliner',
+                lat: f.lat,
+                lon: f.lon,
+                headingDeg: f.headingDeg,
+                altitudeM: Math.max(1500, f.altM),
+                route: details.fromHub && details.toHub
+                  ? {
+                      fromIata: f.from,
+                      toIata: f.to,
+                      fromCity: f.fromCity,
+                      toCity: f.toCity,
+                      from: details.fromHub,
+                      to: details.toHub,
+                      callsign: f.callsign,
+                    }
+                  : undefined,
+              });
+            }}
+          >
+            <Plane size={12} />Fly
           </button>
         </div>
-        <p className="text-[11px] text-slate-400">Path computed by exact 3D unit-sphere SLERP on the globe, then projected to the flat azimuthal-equidistant disk.</p>
+        <button
+          type="button"
+          className={`inline-flex min-h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg text-[11px] ${snap.settings.showJetStreams ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}
+          onClick={() => engine.setSettings({ showJetStreams: !snap.settings.showJetStreams })}
+        >
+          <Wind size={13} />{snap.settings.showJetStreams ? 'Jet Stream Wind Ribbons: ON' : 'Show Jet Stream Wind Flow'}
+        </button>
       </LayerCard>
     );
   }

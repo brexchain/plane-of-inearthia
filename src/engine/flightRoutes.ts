@@ -22,9 +22,11 @@ import {
 import { fetchLiveAdsb, type OpenSkyBounds } from './liveAdsb';
 import { RAD, clamp } from './projection';
 
+import { sampleJetOptimizedPath } from './jetStreamData';
+
 const MAX_PLANES = DAILY_FLIGHT_COUNT;
 const ARC_SEGMENTS = 96;
-const FEATURED_ARC_INDICES = [0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+const FEATURED_ARC_INDICES = Array.from({ length: 34 }, (_, i) => i);
 
 const COL_YELLOW = new Color(0xfacc15);       // aviation radar yellow
 const COL_YELLOW_DIM = new Color(0xd99b08);   // climb / descent amber-yellow
@@ -105,6 +107,7 @@ export function createFlightRoutes(): FlightRadarModule {
   let stemColArr: Float32Array | null = null;
   let featuredArcs: LineSegments | null = null;
   let selArc: Line | null = null;
+  let selJetArc: Line | null = null;
   let selGround: Line | null = null;
   let selTrackKey = '';
 
@@ -195,19 +198,28 @@ export function createFlightRoutes(): FlightRadarModule {
     featuredArcs.renderOrder = 4;
     ctx.world.add(featuredArcs);
 
-    // Selected aircraft full SLERP arc (elevated at true exaggerated vertical profile) + ground shadow track
+    // Selected aircraft Direct Great Circle arc (cyan) + Jet-Optimized Wind arc (warm amber/rose) + ground shadow
     const sGeo = new BufferGeometry();
     sGeo.setAttribute('position', new BufferAttribute(new Float32Array((ARC_SEGMENTS + 1) * 3), 3));
-    selArc = new Line(sGeo, new LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95, depthWrite: false }));
+    selArc = new Line(sGeo, new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9, depthWrite: false }));
     selArc.name = 'radarSelectedArc';
     selArc.frustumCulled = false;
     selArc.visible = false;
     selArc.renderOrder = 7;
     ctx.world.add(selArc);
 
+    const jGeo = new BufferGeometry();
+    jGeo.setAttribute('position', new BufferAttribute(new Float32Array((ARC_SEGMENTS + 1) * 3), 3));
+    selJetArc = new Line(jGeo, new LineBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.95, depthWrite: false }));
+    selJetArc.name = 'radarSelectedJetArc';
+    selJetArc.frustumCulled = false;
+    selJetArc.visible = false;
+    selJetArc.renderOrder = 8;
+    ctx.world.add(selJetArc);
+
     const gGeo = new BufferGeometry();
     gGeo.setAttribute('position', new BufferAttribute(new Float32Array((ARC_SEGMENTS + 1) * 3), 3));
-    selGround = new Line(gGeo, new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, depthWrite: false }));
+    selGround = new Line(gGeo, new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, depthWrite: false }));
     selGround.name = 'radarSelectedGround';
     selGround.frustumCulled = false;
     selGround.visible = false;
@@ -257,9 +269,10 @@ export function createFlightRoutes(): FlightRadarModule {
   }
 
   function updateSelectedTrack(ctx: EngineContext, sel: RadarAircraft | null): void {
-    if (!selArc || !selGround) return;
+    if (!selArc || !selGround || !selJetArc) return;
     if (!sel || sel.source !== 'day24h') {
       selArc.visible = false;
+      selJetArc.visible = false;
       selGround.visible = false;
       selTrackKey = '';
       return;
@@ -267,6 +280,7 @@ export function createFlightRoutes(): FlightRadarModule {
     const def = DAY_FLIGHTS.find((x) => x.id === sel.id);
     if (!def) {
       selArc.visible = false;
+      selJetArc.visible = false;
       selGround.visible = false;
       selTrackKey = '';
       return;
@@ -277,8 +291,10 @@ export function createFlightRoutes(): FlightRadarModule {
     selTrackKey = key;
 
     const aAttr = selArc.geometry.getAttribute('position') as BufferAttribute;
+    const jAttr = selJetArc.geometry.getAttribute('position') as BufferAttribute;
     const gAttr = selGround.geometry.getAttribute('position') as BufferAttribute;
     const aArr = aAttr.array as Float32Array;
+    const jArr = jAttr.array as Float32Array;
     const gArr = gAttr.array as Float32Array;
 
     for (let i = 0; i <= ARC_SEGMENTS; i++) {
@@ -289,14 +305,21 @@ export function createFlightRoutes(): FlightRadarModule {
       const { planeU, groundU } = flightRenderAltUnits(prof.altM, gElev, drain, exag, 0.015, DEM_PEAK_SCALE);
       ctx.project(_tmpLL.lat, _tmpLL.lon, planeU, _a);
       ctx.project(_tmpLL.lat, _tmpLL.lon, groundU + 0.015, _g);
+      const jp = sampleJetOptimizedPath(def.from, def.to, t);
+      const jElev = ctx.elevation(jp.lat, jp.lon);
+      const jAlt = flightRenderAltUnits(prof.altM, jElev, drain, exag, 0.018, DEM_PEAK_SCALE).planeU + 0.02;
+      ctx.project(jp.lat, jp.lon, jAlt, _b);
       const o = i * 3;
       aArr[o] = _a.x; aArr[o + 1] = _a.y; aArr[o + 2] = _a.z;
+      jArr[o] = _b.x; jArr[o + 1] = _b.y; jArr[o + 2] = _b.z;
       gArr[o] = _g.x; gArr[o + 1] = _g.y; gArr[o + 2] = _g.z;
     }
     aAttr.needsUpdate = true;
+    jAttr.needsUpdate = true;
     gAttr.needsUpdate = true;
     (selArc.material as LineBasicMaterial).color.setHex(def.isPolar ? 0x38bdf8 : 0xfacc15);
     selArc.visible = on;
+    selJetArc.visible = on;
     selGround.visible = on;
   }
 
@@ -306,6 +329,7 @@ export function createFlightRoutes(): FlightRadarModule {
     if (featuredArcs) featuredArcs.visible = on && showArcs && mode === 'day24h';
     if (!on) {
       if (selArc) selArc.visible = false;
+      if (selJetArc) selJetArc.visible = false;
       if (selGround) selGround.visible = false;
     }
   }
@@ -454,7 +478,7 @@ export function createFlightRoutes(): FlightRadarModule {
         }
 
         air++;
-        if (f.isPolar || Math.abs(f.lat) >= POLAR_LAT_DEG) pol++;
+        if (f.isPolar || f.lat >= POLAR_LAT_DEG) pol++;
         const isSel = selId === f.id;
         if (isSel) foundSel = { ...f };
 
@@ -649,6 +673,9 @@ export function createFlightRoutes(): FlightRadarModule {
       selArc?.geometry.dispose();
       (selArc?.material as LineBasicMaterial | undefined)?.dispose();
       selArc?.removeFromParent();
+      selJetArc?.geometry.dispose();
+      (selJetArc?.material as LineBasicMaterial | undefined)?.dispose();
+      selJetArc?.removeFromParent();
       selGround?.geometry.dispose();
       (selGround?.material as LineBasicMaterial | undefined)?.dispose();
       selGround?.removeFromParent();

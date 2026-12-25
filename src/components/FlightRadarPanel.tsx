@@ -1,19 +1,29 @@
-import { Compass, Crosshair, Globe2, Map as MapIcon, Pause, Plane, Play, RefreshCw, Search, X } from 'lucide-react';
+import { Compass, Crosshair, Globe2, Map as MapIcon, Maximize2, Pause, Plane, Play, RefreshCw, Search, Wind, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { HudProps, RadarAircraft } from '../types/earth';
 import {
   FEATURED_HUBS, FLIGHT_EXAG_MAX, FLIGHT_EXAG_MIN, FLIGHT_EXAG_PRESETS,
-  HUB_BY_IATA, SECONDS_PER_DAY, WAVE_SPEED_PRESETS, flightHeightUnits,
-  formatWaveClock, terrainSyncExag,
+  HUB_BY_IATA, SECONDS_PER_DAY, WAVE_SPEED_PRESETS, findDayFlightPair,
+  flightHeightUnits, formatWaveClock, getJetFlightDetails, sampleDayFlight,
+  terrainSyncExag,
 } from '../engine/flightRadarData';
 import { KM_PER_UNIT } from '../engine/projection';
 import { Btn, Choices, SectionTitle, Sheet, Toggle, cx, fmtKm, fmtLat, fmtLon, useHudUi } from './hudKit';
 
 const fmtFt = (m: number): string => `FL${Math.round((m * 3.28084) / 100)}`;
 const fmtAlt = (m: number): string => `${Math.round(m).toLocaleString('en-US')} m (${fmtFt(m)})`;
+const fmtMins = (m: number): string => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+
+const ICONIC_JET_CORRIDORS: readonly { from: string; to: string; label: string; tag: string }[] = [
+  { from: 'AKL', to: 'SCL', label: 'AKL → SCL', tag: 'Ride Polar Jet' },
+  { from: 'SCL', to: 'AKL', label: 'SCL → AKL', tag: 'Dodge Headwind' },
+  { from: 'SYD', to: 'SCL', label: 'SYD → SCL', tag: 'Roaring 50s' },
+  { from: 'SCL', to: 'SYD', label: 'SCL → SYD', tag: 'North Arc' },
+  { from: 'JFK', to: 'LHR', label: 'JFK → LHR', tag: 'Atlantic Jet' },
+];
 
 export function FlightRadarPanel({ engine, snap }: HudProps) {
-  const { setPanel } = useHudUi();
+  const { setPanel, setPrefs } = useHudUi();
   const s = snap.settings;
   const r = snap.radar;
   const [query, setQuery] = useState('');
@@ -46,21 +56,69 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
     engine.flyTo({ lat: 84, lon: 0 }, { distance: s.projection === 'globe' ? 58 : 96, durationMs: 1200 });
   };
 
+  const inspectJetCorridor = (fromIata: string, toIata: string): void => {
+    const def = findDayFlightPair(fromIata, toIata);
+    if (!def) return;
+    setPolarOnly(false);
+    engine.radar.setActiveHub(null);
+    engine.setSettings({ showFlights: true, flightMode: 'day24h', flightShowArcs: true, showJetStreams: true });
+    const tmp = {
+      id: '', callsign: '', airline: '', aircraftType: '', from: '', to: '', fromCity: '', toCity: '',
+      source: 'day24h' as const, lat: 0, lon: 0, altM: 0, speedKmh: 0, headingDeg: 0, verticalRateMs: 0,
+      phase: 'ground' as const, progress: 0, distanceKm: 0, remainingKm: 0, flatChordKm: 0, maxLatDeg: 0, isPolar: false,
+    };
+    sampleDayFlight(def, r.waveTimeSec, tmp);
+    if (tmp.phase === 'ground' || tmp.progress < 0.08 || tmp.progress > 0.9) {
+      engine.radar.setWaveTimeSec(def.departSec + def.durationSec * 0.45);
+    }
+    engine.radar.focusFlight(def.id);
+    engine.radar.setFollowing(def.id);
+    setPrefs({ gyro: true });
+  };
+
   const focusAircraft = (f: RadarAircraft): void => {
     engine.setSettings({ showFlights: true });
     engine.radar.focusFlight(f.id);
   };
 
+  const toggleFollow = (f: RadarAircraft): void => {
+    const next = r.followingId === f.id ? null : f.id;
+    engine.radar.setFollowing(next);
+    if (next) {
+      engine.radar.focusFlight(f.id);
+      setPrefs({ gyro: true });
+    }
+  };
+
   const launchCockpit = (f: RadarAircraft): void => {
+    const details = getJetFlightDetails(f);
     setPanel(null);
-    engine.setSettings({ showFlights: true });
-    engine.startFlight({ aircraft: 'airliner', lat: f.lat, lon: f.lon, headingDeg: f.headingDeg });
+    engine.setSettings({ showFlights: true, showJetStreams: true });
+    engine.startFlight({
+      aircraft: 'airliner',
+      lat: f.lat,
+      lon: f.lon,
+      headingDeg: f.headingDeg,
+      altitudeM: Math.max(1500, f.altM),
+      route: details.fromHub && details.toHub
+        ? {
+            fromIata: f.from,
+            toIata: f.to,
+            fromCity: f.fromCity,
+            toCity: f.toCity,
+            from: details.fromHub,
+            to: details.toHub,
+            callsign: f.callsign,
+          }
+        : undefined,
+    });
   };
 
   const sel = r.selectedFlight;
+  const selJet = useMemo(() => (sel ? getJetFlightDetails(sel) : null), [sel]);
 
   return (
-    <Sheet title="Flight Radar" testid="radar-panel" onClose={() => setPanel(null)}>
+    <Sheet title="Flight Radar & Jet Routes" testid="radar-panel" onClose={() => setPanel(null)}>
       {/* Yellow planes layer switch & honest source status */}
       <div className="mb-2 rounded-xl border border-amber-400/20 bg-amber-400/5 p-2">
         <div className="flex items-center justify-between gap-2">
@@ -88,6 +146,51 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
             {r.liveMessage}
           </p>
         )}
+      </div>
+
+      {/* Jet Streams Wind Flow Layer & Flow Legend */}
+      <div data-testid="radar-jetstreams-card" className="mb-2 rounded-xl border border-rose-400/25 bg-rose-500/5 p-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold text-rose-200">
+              <Wind size={13} className="text-rose-400" />
+              <span>Jet Streams (Wind Flow)</span>
+            </div>
+            <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
+              Animated ribbons &amp; arrows show high-altitude wind speeds and directions airlines surf or detour.
+            </p>
+          </div>
+          <Btn
+            data-testid="radar-jetstreams-toggle"
+            on={s.showJetStreams}
+            tone={s.showJetStreams ? 'amber' : undefined}
+            onClick={() => engine.setSettings({ showJetStreams: !s.showJetStreams })}
+          >
+            <Wind size={13} />
+            {s.showJetStreams ? 'On' : 'Off'}
+          </Btn>
+        </div>
+        <div className="mt-1.5 grid grid-cols-3 gap-1 border-t border-white/10 pt-1.5 text-[10px] tabular-nums">
+          <div className="rounded bg-slate-900/70 px-1.5 py-0.5"><span className="font-semibold text-rose-300">Polar Jets</span><br /><span className="text-slate-400">W→E · 235+ km/h</span></div>
+          <div className="rounded bg-slate-900/70 px-1.5 py-0.5"><span className="font-semibold text-amber-300">Subtropical</span><br /><span className="text-slate-400">W→E · 170 km/h</span></div>
+          <div className="rounded bg-slate-900/70 px-1.5 py-0.5"><span className="font-semibold text-sky-300">Trades</span><br /><span className="text-slate-400">E→W · 72 km/h</span></div>
+        </div>
+      </div>
+
+      {/* Iconic Jet Stream Corridors (Santiago ↔ NZ / Australia & Atlantic) */}
+      <SectionTitle>Iconic Jet Stream Corridors</SectionTitle>
+      <div className="mb-2 grid grid-cols-2 gap-1">
+        {ICONIC_JET_CORRIDORS.map((c) => (
+          <Btn
+            key={`${c.from}-${c.to}`}
+            data-testid={`radar-corridor-${c.from}-${c.to}`}
+            className="!h-auto !justify-between !px-2 !py-1 text-left"
+            onClick={() => inspectJetCorridor(c.from, c.to)}
+          >
+            <span className="font-semibold text-slate-100">{c.label}</span>
+            <span className="text-[10px] text-rose-300">{c.tag}</span>
+          </Btn>
+        ))}
       </div>
 
       {/* Mode switch: Live ADS-B vs 24h Day (1,400) */}
@@ -161,8 +264,8 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
         </div>
       )}
 
-      {/* Selected Aircraft Inspector */}
-      {sel && (
+      {/* Selected Aircraft Inspector with Jet Propulsion & Route Comparison */}
+      {sel && selJet && (
         <div data-testid="radar-selected" className="mt-2 rounded-xl border border-sky-400/40 bg-sky-500/10 p-2">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -187,24 +290,57 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
           <dl className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
             <dt className="text-slate-400">True altitude</dt><dd className="text-right text-amber-200">{fmtAlt(sel.altM)}</dd>
             <dt className="text-slate-400">Rendered height ({s.flightExag}×)</dt><dd className="text-right text-slate-200">{Math.round(flightHeightUnits(sel.altM, s.flightExag) * KM_PER_UNIT).toLocaleString('en-US')} km visual</dd>
-            <dt className="text-slate-400">Speed / Heading</dt><dd className="text-right text-slate-200">{Math.round(sel.speedKmh)} km/h · {Math.round(sel.headingDeg)}°</dd>
+            <dt className="text-slate-400">True airspeed (TAS)</dt><dd className="text-right text-slate-200">{selJet.tasKmh} km/h</dd>
+            <dt className="text-slate-400">Jet wind ({selJet.wind.dirLabel})</dt>
+            <dd className={cx('text-right font-semibold', selJet.wind.tailwindKmh >= 0 ? 'text-emerald-300' : 'text-rose-300')}>
+              {selJet.wind.tailwindKmh >= 0 ? `+${selJet.wind.tailwindKmh} tail` : `${selJet.wind.tailwindKmh} head`} ({selJet.wind.beltShort})
+            </dd>
+            <dt className="text-slate-400">Ground speed / Hdg</dt><dd className="text-right font-semibold text-white">{Math.round(sel.speedKmh)} km/h · {Math.round(sel.headingDeg)}°</dd>
             <dt className="text-slate-400">Position</dt><dd className="text-right text-slate-200">{fmtLat(sel.lat)} {fmtLon(sel.lon)}</dd>
-            {sel.distanceKm > 0 && (
-              <>
-                <dt className="text-slate-400">Great circle / Flat chord</dt>
-                <dd className="text-right text-slate-200">{fmtKm(sel.distanceKm)} / {fmtKm(sel.flatChordKm)}</dd>
-              </>
-            )}
           </dl>
-          <div className="mt-2 grid grid-cols-3 gap-1">
+
+          {/* Direct Great Circle vs Longer Wind-Optimized Jet Stream Route */}
+          {selJet.comparison && (
+            <div data-testid="radar-jet-comparison" className="mt-2 rounded-lg border border-rose-400/30 bg-slate-950/75 p-2 text-[10px] leading-snug">
+              <div className="font-semibold text-rose-200">{selJet.comparison.strategyLabel}</div>
+              <div className="mt-1 grid grid-cols-2 gap-1 tabular-nums">
+                <div className="rounded bg-sky-500/10 px-1.5 py-1">
+                  <div className="text-sky-300 font-semibold">Direct Great Circle</div>
+                  <div className="text-slate-200">{fmtKm(selJet.comparison.directKm)} · {fmtMins(selJet.comparison.directTimeMin)}</div>
+                  <div className="text-slate-400">Avg GS {selJet.comparison.directGroundSpeedKmh} km/h</div>
+                </div>
+                <div className="rounded bg-rose-500/15 px-1.5 py-1">
+                  <div className="text-rose-300 font-semibold">Jet Wind Route</div>
+                  <div className="text-slate-100">{fmtKm(selJet.comparison.jetRouteKm)} ({selJet.comparison.extraDistanceKm >= 0 ? `+${selJet.comparison.extraDistanceKm}` : selJet.comparison.extraDistanceKm} km)</div>
+                  <div className="text-emerald-300 font-semibold">{fmtMins(selJet.comparison.jetTimeMin)} · {selJet.comparison.jetGroundSpeedKmh} km/h</div>
+                </div>
+              </div>
+              <div className="mt-1 flex items-center justify-between text-slate-400 tabular-nums">
+                <span>Flat-disk chord: <strong className="text-slate-200">{fmtKm(selJet.comparison.flatChordKm)}</strong></span>
+                {selJet.comparison.timeSavedMin > 0 && (
+                  <span className="font-semibold text-emerald-300">Saves {selJet.comparison.timeSavedMin}m · {selJet.comparison.fuelSavedPct}% fuel</span>
+                )}
+              </div>
+              <p className="mt-1 text-slate-300">{selJet.comparison.explanation}</p>
+            </div>
+          )}
+
+          <div className="mt-2 grid grid-cols-4 gap-1">
             <Btn onClick={() => focusAircraft(sel)}><Crosshair size={12} />Focus</Btn>
             <Btn
+              data-testid="radar-follow-btn"
               on={r.followingId === sel.id}
-              onClick={() => engine.radar.setFollowing(r.followingId === sel.id ? null : sel.id)}
+              onClick={() => toggleFollow(sel)}
             >
               <Compass size={12} />{r.followingId === sel.id ? 'Following' : 'Follow'}
             </Btn>
-            <Btn tone="amber" onClick={() => launchCockpit(sel)}><Plane size={12} />Fly</Btn>
+            <Btn
+              data-testid="radar-zoom-max-btn"
+              onClick={() => engine.zoomToDistance(s.projection === 'plane' ? 238 : 118)}
+            >
+              <Maximize2 size={12} />Max
+            </Btn>
+            <Btn data-testid="radar-fly-btn" tone="amber" onClick={() => launchCockpit(sel)}><Plane size={12} />Fly</Btn>
           </div>
         </div>
       )}
@@ -294,7 +430,7 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Callsign, airport, city…"
+            placeholder="Callsign, SCL, AKL, SYD…"
             className="h-8 w-full rounded-lg border border-white/15 bg-slate-900/90 pl-8 pr-2 text-[12px] text-slate-100 placeholder:text-slate-500"
           />
         </label>
@@ -351,7 +487,7 @@ export function FlightRadarPanel({ engine, snap }: HudProps) {
         )}
       </div>
       <p className="mt-2 px-1 text-[10px] leading-relaxed text-slate-400">
-        24h Day flights are simulated from great-circle unit-sphere SLERP paths and projected to the flat disk; Live ADS-B queries OpenSky Network when reachable.
+        24h Day flights use unit-sphere SLERP paths and compare direct routes against curved Polar/Subtropical Jet wind corridors; Live ADS-B queries OpenSky Network when reachable.
       </p>
     </Sheet>
   );

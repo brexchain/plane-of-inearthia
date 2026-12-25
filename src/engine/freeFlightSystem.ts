@@ -1,16 +1,17 @@
 /** GTAiroplane 6: arcade free flight over the live plane/globe. Owns the camera while active. */
 import {
-  AdditiveBlending, Color, ConeGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, InstancedBufferAttribute, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh, MeshBasicMaterial,
   OctahedronGeometry, type PerspectiveCamera, PlaneGeometry, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
 import { AIRCRAFT, LANDMARKS, QUESTS, type Landmark } from '../data/flightCatalog';
-import { FLIGHT_CAMERAS, type AircraftId, type EngineContext, type FlightCamera, type FlightSnapshot, type FlightStart, type IFlightSim, type QuestCategory, type SimulatorModule } from '../types/earth';
+import { FLIGHT_CAMERAS, type AircraftId, type EngineContext, type FlightCamera, type FlightRouteInfo, type FlightSnapshot, type FlightStart, type IFlightSim, type LatLon, type QuestCategory, type SimulatorModule } from '../types/earth';
 import { createAircraft, type AircraftRig } from './aircraftMeshes';
 import { createFlightAudio, type FlightAudio } from './flightAudio';
 import { advance, altToUnits, unitsToAlt, visualBearing } from './flightPhysics';
 import { awardBadges, loadProgress, saveProgress, type FlightProgress } from './flightProgress';
 import { KM_PER_UNIT, RAD, clamp, greatCircleKm, normalAt, reliefUnits, tangentAt, unproject, wrapLon } from './projection';
-import { terrainHeightUnits } from './flightRadarData';
+import { buildGreatCircleTrack, terrainHeightUnits } from './flightRadarData';
+import { buildJetOptimizedTrack } from './jetStreamData';
 import { computeVehicleLod, surfaceElevationForMode } from './vehicleLod';
 
 const RIG_SCALE = 0.2, CLEARANCE = 0.07, DISCOVER_KM = 260, TOAST_MS = 1800, PUFFS = 46, PUFF_RANGE = 8, LABELS = 5;
@@ -28,14 +29,17 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
   let gyro: { steer: number; pitch: number } | null = null;
   let toast: Toast | null = null, toastEnd = 0, toastId = 0, tick = 0, slowSaved = 0, rimCooldown = 0; const queue: Toast[] = [];
   let nearest: FlightSnapshot['nearest'] = null; const near: Landmark[] = [];
+  let activeRoute: FlightRouteInfo | null = null;
+  let trail: LatLon[] = [];
 
   // scratch
   const P = new Vector3(), N = new Vector3(), E = new Vector3(), F0 = new Vector3(), R = new Vector3(), fwd = new Vector3(), up = new Vector3(), camF = new Vector3(), cam = new Vector3(), tgt = new Vector3(), cup = new Vector3(), v = new Vector3(), w = new Vector3();
-  const M = new Matrix4(), Q = new Quaternion(), S = new Vector3(), Y = new Vector3(0, 1, 0), tint = new Color();
+  const M = new Matrix4(), Q = new Quaternion(), S = new Vector3(), Y = new Vector3(0, 1, 0), ORIGIN = new Vector3(0, 0, 0), tint = new Color();
 
   // scenery, built once on first launch
   const root = new Group(); root.name = 'freeFlight'; root.visible = false;
   let pillars: InstancedMesh | null = null, gems: InstancedMesh | null = null, puffs: Mesh<PlaneGeometry, ShaderMaterial> | null = null, puffPos: InstancedBufferAttribute | null = null;
+  let routeDirectLine: Line | null = null, routeJetLine: Line | null = null;
   const labelEls: HTMLDivElement[] = [], labelText: string[] = [];
 
   function buildScenery(c: EngineContext): void {
@@ -62,6 +66,35 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
       const el = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;padding:2px 7px;border-radius:8px;background:rgba(2,6,23,.72);color:#e6f4ff;font:600 11px system-ui;white-space:nowrap;display:none;will-change:transform';
       c.labels.append(el); labelEls.push(el); labelText.push('');
     }
+    const dGeo = new BufferGeometry(); dGeo.setAttribute('position', new BufferAttribute(new Float32Array(73 * 3), 3));
+    routeDirectLine = new Line(dGeo, new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75, depthWrite: false }));
+    routeDirectLine.frustumCulled = false; routeDirectLine.visible = false; routeDirectLine.renderOrder = 6;
+    const jGeo = new BufferGeometry(); jGeo.setAttribute('position', new BufferAttribute(new Float32Array(73 * 3), 3));
+    routeJetLine = new Line(jGeo, new LineBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.9, depthWrite: false }));
+    routeJetLine.frustumCulled = false; routeJetLine.visible = false; routeJetLine.renderOrder = 7;
+    root.add(routeDirectLine, routeJetLine);
+  }
+  function updateRouteLines(): void {
+    if (!routeDirectLine || !routeJetLine || !ctx) return;
+    if (!activeRoute) { routeDirectLine.visible = false; routeJetLine.visible = false; return; }
+    const directPts = buildGreatCircleTrack(activeRoute.from, activeRoute.to, 72);
+    const jetPts = buildJetOptimizedTrack(activeRoute.from, activeRoute.to, 72);
+    const dAttr = routeDirectLine.geometry.getAttribute('position') as BufferAttribute;
+    const jAttr = routeJetLine.geometry.getAttribute('position') as BufferAttribute;
+    const dArr = dAttr.array as Float32Array, jArr = jAttr.array as Float32Array;
+    const s = ctx.settings();
+    const baseFlightU = clamp(alt, 0.45, 2.6);
+    for (let i = 0; i <= 72; i++) {
+      const dp = directPts[i]!, jp = jetPts[i]!;
+      const dGround = terrainHeightUnits(surfaceElevationForMode(ctx.elevation(dp.lat, dp.lon), s.drainWater), s.drainWater, s.flightExag);
+      const jGround = terrainHeightUnits(surfaceElevationForMode(ctx.elevation(jp.lat, jp.lon), s.drainWater), s.drainWater, s.flightExag);
+      const dU = Math.max(baseFlightU, dGround + 0.38);
+      const jU = Math.max(baseFlightU + 0.08, jGround + 0.46);
+      ctx.project(dp.lat, dp.lon, dU, v); dArr[i * 3] = v.x; dArr[i * 3 + 1] = v.y; dArr[i * 3 + 2] = v.z;
+      ctx.project(jp.lat, jp.lon, jU, v); jArr[i * 3] = v.x; jArr[i * 3 + 1] = v.y; jArr[i * 3 + 2] = v.z;
+    }
+    dAttr.needsUpdate = true; jAttr.needsUpdate = true;
+    routeDirectLine.visible = true; routeJetLine.visible = true;
   }
   function placeBeacon(i: number): void {
     const c = ctx!, l = LANDMARKS[i]!, southOnPlane = l.id === 'south-pole' && c.morph() < 0.5, lat = southOnPlane ? -89.4 : l.lat, lon = southOnPlane ? pos.lon : l.lon;
@@ -149,21 +182,26 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
     start(s, c) {
       ctx = c; if (active) this.stop(c); buildScenery(c); progress = loadProgress(); found = new Set(progress.discovered); slowSaved = progress.slowSeconds;
       active = true; paused = false; root.visible = true; pos.lat = clamp(s.lat, -89.4, 89.9); pos.lon = wrapLon(s.lon); pos.headingDeg = s.headingDeg ?? 90;
+      activeRoute = s.route ?? null;
+      trail = [{ lat: pos.lat, lon: pos.lon }];
       const spec = AIRCRAFT[s.aircraft]; throttle = 0.6; pitch = 0; roll = 0; gyro = null; input.steer = input.pitch = input.throttle = 0; input.boost = false;
-      audio = createFlightAudio(spec.sound, muted); mountRig(s.aircraft); alt = Math.max(altToUnits(Math.min(spec.ceilingM * 0.55, 6500)), groundUnits(pos.lat, pos.lon) + 0.35);
+      audio = createFlightAudio(spec.sound, muted); mountRig(s.aircraft);
+      const startAltM = s.altitudeM ?? Math.min(spec.ceilingM * 0.55, 6500);
+      alt = Math.max(altToUnits(startAltM), groundUnits(pos.lat, pos.lon) + 0.35);
       kmh = spec.minKmh + (spec.maxKmh - spec.minKmh) * 0.4; zoom = 1; lookYaw = lookPitch = 0; snapCamera = true; toast = null; queue.length = 0; tick = 0;
-      basis(); for (let i = 0; i < PUFFS; i++) seedPuff(i, true); puffPos!.needsUpdate = true; placeBeacons(); slowTick();
+      basis(); for (let i = 0; i < PUFFS; i++) seedPuff(i, true); puffPos!.needsUpdate = true; placeBeacons(); updateRouteLines(); slowTick();
     },
     stop() {
-      if (!active) return; active = false; root.visible = false; saveProgress(progress); audio?.stop(); audio = null; rig?.dispose(); rig = null; gyro = null; toast = null; queue.length = 0;
+      if (!active) return; active = false; root.visible = false; activeRoute = null; trail = []; saveProgress(progress); audio?.stop(); audio = null; rig?.dispose(); rig = null; gyro = null; toast = null; queue.length = 0;
       for (const el of labelEls) el.style.display = 'none';
     },
     setControls(c) { if (c.steer !== undefined) input.steer = clamp(c.steer, -1, 1); if (c.pitch !== undefined) input.pitch = clamp(c.pitch, -1, 1); if (c.throttle !== undefined) input.throttle = clamp(c.throttle, -1, 1); if (c.boost !== undefined) input.boost = c.boost; },
     setGyro(g) { gyro = g; },
     look(y, p) { lookYaw = ((lookYaw + y + 540) % 360) - 180; lookPitch = clamp(lookPitch + p, -75, 75); },
-    zoomBy(f) { zoom = clamp(zoom * f, 0.3, 4); },
+    zoomBy(f) { zoom = clamp(zoom * f, 0.0045, 6); },
     resetLook() { lookYaw = 0; lookPitch = 0; zoom = 1; snapCamera = true; ctx?.requestSnapshot(); },
-    onMorph() { if (active) placeBeacons(); },
+    onSettings() { if (active) { placeBeacons(); updateRouteLines(); } },
+    onMorph() { if (active) { placeBeacons(); updateRouteLines(); } },
     update(dt, c) {
       if (!active || !rig) return; stepToast();
       const spec = AIRCRAFT[aircraft], heli = aircraft === 'helicopter';
@@ -181,7 +219,15 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
         alt += heli ? pull * 0.42 * dt : s * Math.sin(pitch) * dt * (aircraft === 'shuttle' ? 1.3 : 0.7);
         if (alt > ceiling) alt += (ceiling - alt) * Math.min(1, dt * 4); if (alt < ground) alt += (ground - alt) * Math.min(1, dt * 14);
         progress.topKmh = Math.max(progress.topKmh, kmh); progress.topAltM = Math.max(progress.topAltM, unitsToAlt(alt)); if (kmh < 150) progress.slowSeconds += dt;
-        rig.update(dt, throttle, boosting); audio?.update(throttle, boosting, kmh / spec.maxKmh); tick += dt; if (tick > 0.2) { tick = 0; slowTick(); }
+        rig.update(dt, throttle, boosting); audio?.update(throttle, boosting, kmh / spec.maxKmh); tick += dt;
+        if (tick > 0.2) {
+          tick = 0; slowTick();
+          const lastT = trail[trail.length - 1];
+          if (!lastT || greatCircleKm(lastT, pos) > 55) {
+            trail.push({ lat: pos.lat, lon: pos.lon });
+            if (trail.length > 140) trail.shift();
+          }
+        }
       }
       basis(); movePuffs();
       const sun = c.sunPoint(), sinAlt = Math.sin(pos.lat * RAD) * Math.sin(sun.lat * RAD) + Math.cos(pos.lat * RAD) * Math.cos(sun.lat * RAD) * Math.cos((pos.lon - sun.lon) * RAD);
@@ -192,27 +238,41 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
       if (snapCamera) { camF.copy(F0); snapCamera = false; } else camF.lerp(F0, Math.min(1, dt * 4.5));
       camF.addScaledVector(N, -camF.dot(N)); if (camF.lengthSq() < 1e-4) camF.copy(F0); camF.normalize();
       const yaw = lookYaw * RAD, lp = lookPitch * RAD; let fov = 58;
+      let camDistForFar = 20;
       if (camMode === 'cockpit') {
-        fov = clamp(68 / zoom, 18, 100); cam.copy(P).addScaledVector(fwd, 0.085).addScaledVector(up, 0.02);
+        fov = clamp(68 / Math.max(0.25, zoom), 18, 100); cam.copy(P).addScaledVector(fwd, 0.085).addScaledVector(up, 0.02);
         tgt.copy(fwd).applyAxisAngle(up, -yaw); w.crossVectors(tgt, up).normalize(); tgt.applyAxisAngle(w, -lp).add(cam); cup.copy(up);
       } else if (camMode === 'belly') {
-        fov = clamp(72 / zoom, 20, 105); cam.copy(P).addScaledVector(up, -0.16).addScaledVector(fwd, -0.5);
+        fov = clamp(72 / Math.max(0.25, zoom), 20, 105); cam.copy(P).addScaledVector(up, -0.16).addScaledVector(fwd, -0.5);
         tgt.copy(F0).multiplyScalar(Math.cos(lp - 0.04)).addScaledVector(N, -Math.sin(lp - 0.04)).applyAxisAngle(N, -yaw).add(cam); cup.copy(N);
       } else {
         const lod = computeVehicleLod({ mode: 'flight', vehicleId: aircraft, speedKmh: kmh, altitudeM: unitsToAlt(alt), reliefDetail: c.settings().reliefDetail });
-        const over = camMode === 'overhead', d = ((over ? 2.4 : 0.62) * lod.cameraPullbackFactor) / zoom, el = clamp((over ? 86 : 15) + lookPitch, -20, 88) * RAD;
-        v.copy(camF).applyAxisAngle(N, -yaw); tgt.copy(P).addScaledVector(N, over ? 0 : 0.05); cam.copy(tgt).addScaledVector(v, -Math.cos(el) * d).addScaledVector(N, Math.sin(el) * d);
+        const over = camMode === 'overhead';
+        const d = ((over ? 2.4 : 0.62) * lod.cameraPullbackFactor) / zoom;
+        camDistForFar = d;
+        const el = clamp((over ? 86 : 15) + lookPitch, 2, 90) * RAD;
+        const overview = clamp((0.18 - zoom) / 0.16, 0, 1);
+        v.copy(camF).applyAxisAngle(N, -yaw);
+        tgt.copy(P).addScaledVector(N, over ? 0 : 0.05).lerp(ORIGIN, overview * 0.92);
+        cam.copy(tgt).addScaledVector(v, -Math.cos(el) * d).addScaledVector(N, Math.sin(el) * d);
         cup.copy(over ? v : N); if (!over) cup.addScaledVector(R, Math.sin(roll) * 0.12);
-        const l = unproject(cam, c.morph()); if (Number.isFinite(l.lat) && l.lat > -90) { c.project(l.lat, l.lon, groundUnits(l.lat, l.lon) + 0.05, w); normalAt(l.lat, l.lon, c.morph(), v); const h = w.sub(cam).dot(v); if (h > 0) cam.addScaledVector(v, h); }
+        if (zoom > 0.2) {
+          const l = unproject(cam, c.morph());
+          if (Number.isFinite(l.lat) && l.lat > -90) { c.project(l.lat, l.lon, groundUnits(l.lat, l.lon) + 0.05, w); normalAt(l.lat, l.lon, c.morph(), v); const h = w.sub(cam).dot(v); if (h > 0) cam.addScaledVector(v, h); }
+        }
       }
       if (rig) rig.group.visible = camMode !== 'cockpit';
       c.world.updateMatrixWorld(true);
       camera.up.copy(cup).transformDirection(c.world.matrixWorld); camera.position.copy(c.world.localToWorld(v.copy(cam))); camera.lookAt(c.world.localToWorld(w.copy(tgt)));
-      camera.near = 0.012; camera.far = 900; camera.fov = camera.aspect < 0.8 ? Math.min(100, fov * 1.22) : fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); moveLabels(camera);
+      camera.near = zoom < 0.08 ? 0.25 : 0.012;
+      camera.far = Math.max(900, camDistForFar * 4 + 400);
+      camera.fov = camera.aspect < 0.8 ? Math.min(100, fov * 1.22) : fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); moveLabels(camera);
     },
     snapshot() {
+      const over = camMode === 'overhead';
+      const el = clamp((over ? 86 : 15) + lookPitch, 2, 90);
       return { active, aircraft, camera: camMode, lat: pos.lat, lon: pos.lon, altitudeM: unitsToAlt(alt), speedKmh: kmh, headingDeg: pos.headingDeg, pitchDeg: pitch / RAD, rollDeg: roll / RAD, throttle, boost: boosting, paused, muted,
-        zoom, lookYaw, lookPitch, gyroActive: gyro !== null, discovered: found.size, totalLandmarks: LANDMARKS.length, nearest, questCategory: quest, badges: [...progress.badges], toast };
+        zoom, lookYaw, lookPitch, tiltDeg: Math.round(clamp(90 - el, 0, 85)), gyroActive: gyro !== null, discovered: found.size, totalLandmarks: LANDMARKS.length, nearest, questCategory: quest, badges: [...progress.badges], route: activeRoute, trail, toast };
     },
     setAircraft(a) { if (!active || a === aircraft) return; mountRig(a); kmh = Math.min(kmh, AIRCRAFT[a].maxKmh); badges(); ctx?.requestSnapshot(); },
     setCamera(m) { camMode = m; lookYaw = lookPitch = 0; zoom = 1; snapCamera = true; ctx?.requestSnapshot(); },
@@ -220,6 +280,14 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
     setPaused(p) { paused = p; if (p) audio?.update(0, false, 0); ctx?.requestSnapshot(); },
     setMuted(m) { muted = m; audio?.setMuted(m); try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch { /* private mode */ } ctx?.requestSnapshot(); },
     setQuestCategory(q) { quest = q; if (active) { placeBeacons(); slowTick(); } ctx?.requestSnapshot(); },
+    setZoom(z) { zoom = clamp(z, 0.0045, 6); ctx?.requestSnapshot(); },
+    setTilt(tiltDeg) {
+      if (camMode === 'cockpit' || camMode === 'belly') camMode = 'chase';
+      const targetEl = 90 - clamp(tiltDeg, 0, 85);
+      const baseEl = camMode === 'overhead' ? 86 : 15;
+      lookPitch = clamp(targetEl - baseEl, -75, 75);
+      ctx?.requestSnapshot();
+    },
     teleport(p) {
       if (!active) return; pos.lat = clamp(p.lat, -89.4, 89.9); pos.lon = wrapLon(p.lon); alt = Math.max(alt, groundUnits(pos.lat, pos.lon) + 0.3); snapCamera = true;
       basis(); for (let i = 0; i < PUFFS; i++) seedPuff(i, true); puffPos!.needsUpdate = true; slowTick(); ctx?.requestSnapshot();
@@ -227,6 +295,7 @@ export function createFreeFlightSystem(): SimulatorModule<FlightStart, FlightSna
     dispose() {
       if (ctx) this.stop(ctx); root.removeFromParent(); for (const el of labelEls) el.remove();
       for (const m of [pillars, gems, puffs]) if (m) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose(); }
+      for (const l of [routeDirectLine, routeJetLine]) if (l) { l.geometry.dispose(); (l.material as LineBasicMaterial).dispose(); }
     },
   };
 }

@@ -18,7 +18,7 @@ test('default settings start in Globe mode with Eduard Warm relief, Sun analemma
   assert.equal(DEFAULT_SETTINGS.tiltDeg, 52);
   assert.equal(DEFAULT_SETTINGS.reliefContours, true);
   assert.equal(DEFAULT_SETTINGS.reliefHachures, true);
-  assert.equal(DEFAULT_SETTINGS.drainWater, true);
+  assert.equal(DEFAULT_SETTINGS.drainWater, false);
 });
 
 test('all shading styles map uniquely to shader uniform indices 0..3', () => {

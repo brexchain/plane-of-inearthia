@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAILY_FLIGHT_COUNT, DAY_FLIGHTS, HUB_BY_IATA, POLAR_LAT_DEG,
-  flightAltitudeAtProgress, flightHeightUnits, formatWaveClock,
-  maxGreatCircleLat, sampleDayFlight, searchRadarAircraft,
+  findDayFlightPair, flightAltitudeAtProgress, flightHeightUnits, formatWaveClock,
+  getJetFlightDetails, maxGreatCircleLat, sampleDayFlight, searchRadarAircraft,
   slerpGreatCircle, terrainSyncExag,
 } from '../../src/engine/flightRadarData.ts';
 import { parseOpenSkyStates } from '../../src/engine/liveAdsb.ts';
@@ -131,4 +131,16 @@ test('search filters airborne flights by callsign, airport hub, and polar flag',
   const csRes = searchRadarAircraft(tmpList, cs.toLowerCase());
   assert.equal(csRes.length, 1);
   assert.equal(csRes[0]!.callsign, cs);
+});
+
+test('pinned Santiago ↔ NZ / Australia jet corridors resolve and compute wind optimization', () => {
+  for (const [f, t] of [['AKL', 'SCL'], ['SCL', 'AKL'], ['SYD', 'SCL'], ['SCL', 'SYD'], ['MEL', 'SCL']] as const) {
+    const def = findDayFlightPair(f, t);
+    assert.ok(def, `Missing pinned southern jet flight ${f}→${t}`);
+    const out = emptyFlight();
+    sampleDayFlight(def, def.departSec + def.durationSec * 0.48, out);
+    assert.equal(out.phase, 'cruise');
+    const details = getJetFlightDetails(out);
+    assert.ok(details.comparison && details.comparison.timeSavedMin > 0, `${f}→${t} should compute positive jet time savings`);
+  }
 });

@@ -86,6 +86,8 @@ export interface EngineSettings {
   reliefHachures: boolean;
   /** Kobayashi labels are auto-gated by the engine; this only allows the layer at all. */
   showKobayashi: boolean;
+  /** Animated global Jet Stream & Trade Wind flow ribbons (speed, direction, aviation corridors). */
+  showJetStreams: boolean;
   rulerActive: boolean;
 }
 export const DEFAULT_SETTINGS: EngineSettings = {
@@ -96,7 +98,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   showHistoryNames: false, historicalMap: null, historicalMapOpacity: 0.7, showAntarctica: false, showLidarSites: false, showPyramids: false,
   showClouds: false, showDisasters: false, showFlights: false, flightMode: 'day24h', flightExag: 100, flightWaveSpeed: 60, flightShowArcs: true,
   showYachts: false, showCables: false, showIss: false,
-  showBathymetryFlow: false, showVolcanoes: false, drainWater: true, reliefDetail: 'auto', shadingStyle: 'eduardWarm', reliefContours: true, reliefHachures: true, showKobayashi: false, rulerActive: false,
+  showBathymetryFlow: false, showVolcanoes: false, drainWater: false, reliefDetail: 'auto', shadingStyle: 'eduardWarm', reliefContours: true, reliefHachures: true, showKobayashi: false, showJetStreams: false, rulerActive: false,
 };
 
 // ───────── selection (what a detail card shows)
@@ -129,16 +131,29 @@ export type AircraftId = (typeof AIRCRAFT_IDS)[number];
 export const FLIGHT_CAMERAS = ['chase', 'cockpit', 'belly', 'overhead'] as const;
 export type FlightCamera = (typeof FLIGHT_CAMERAS)[number];
 export type QuestCategory = 'polar' | 'peaks' | 'australia' | 'pyramids' | 'archaeology' | 'cities' | 'continents';
+export interface FlightRouteInfo {
+  fromIata: string;
+  toIata: string;
+  fromCity: string;
+  toCity: string;
+  from: LatLon;
+  to: LatLon;
+  callsign?: string;
+}
 export interface FlightSnapshot extends LatLon {
   active: boolean; aircraft: AircraftId; camera: FlightCamera; altitudeM: number; speedKmh: number; headingDeg: number; pitchDeg: number; rollDeg: number;
   throttle: number; boost: boolean; paused: boolean; muted: boolean; zoom: number; lookYaw: number; lookPitch: number;
+  /** Effective camera tilt (0 = top-down, 85 = near-horizon) */
+  tiltDeg: number;
   gyroActive: boolean; discovered: number; totalLandmarks: number;
   nearest: { id: string; name: string; distanceKm: number; bearingDeg: number } | null;
   questCategory: QuestCategory | null; badges: string[];
+  route: FlightRouteInfo | null;
+  trail: readonly LatLon[];
   /** Cleared by the simulator itself 1.8 s after it appears. */
   toast: { id: number; title: string; body: string; kind: 'discovery' | 'badge' } | null;
 }
-export interface FlightStart extends LatLon { aircraft: AircraftId; headingDeg?: number }
+export interface FlightStart extends LatLon { aircraft: AircraftId; headingDeg?: number; altitudeM?: number; route?: FlightRouteInfo }
 
 // ───────── racing
 export const RACE_CAMERAS = ['high10km', 'chase15m', 'spotter', 'moon', 'cockpit', 'overhead'] as const;
@@ -248,7 +263,7 @@ export interface IEarthEngine {
   setNpc(p: LatLon): void; flyTo(p: LatLon, opts?: { distance?: number; durationMs?: number; tiltDeg?: number; azDeg?: number }): void;
   /** Continuous steering of NPC or camera (settings.steerTarget): x east/right, y north/forward, -1..1 */
   steer(x: number, y: number): void;
-  orbit(dYaw: number, dPitch: number): void; zoomBy(factor: number): void; resetView(): void;
+  orbit(dYaw: number, dPitch: number): void; zoomBy(factor: number): void; zoomToDistance(distance: number): void; resetView(): void;
   select(s: Selection | null): void;
   addRulerPoint(p: LatLon): void; clearRuler(): void;
   setRoute(points: (LatLon & { name: string })[] | null): void; flyRoute(on: boolean): void;
@@ -276,6 +291,7 @@ export interface IFlightRadar {
 export interface IFlightSim {
   setAircraft(a: AircraftId): void; setCamera(c: FlightCamera): void; cycleCamera(): void; setPaused(p: boolean): void; setMuted(m: boolean): void;
   setQuestCategory(c: QuestCategory | null): void; teleport(p: LatLon): void;
+  setZoom(z: number): void; setTilt(tiltDeg: number): void;
 }
 export interface IRaceSim { setCamera(c: RaceCamera): void; cycleCamera(): void; setPaused(p: boolean): void; restart(): void }
 

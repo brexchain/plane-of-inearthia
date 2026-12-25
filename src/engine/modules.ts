@@ -10,6 +10,7 @@ import { createGeoOverlay3D } from './geoOverlay3D';
 import { createHistoricalMaps } from './historicalMaps';
 import { createHistoryNamesOverlay } from './historyNamesOverlay';
 import { createIssOrbit } from './issOrbit';
+import { createJetStreams } from './jetStreams';
 import { createKobayashiOuterWorlds } from './kobayashiOuterWorlds';
 import { createLighthouse } from './lighthouse';
 import { createLocalStage } from './localStage';
@@ -24,7 +25,7 @@ import { createYachtRoutes } from './yachtRoutes';
 import { createVolcanoes } from './volcanoes';
 export const createModules = (): EngineModule[] => [
   createHistoricalMaps(), createKobayashiOuterWorlds(), createBathymetryFlow(), createSolarClock(), createTimeZonesOverlay(),
-  createSubseaCables(), createYachtRoutes(), createFlightRoutes(), createDisasters(), createIssOrbit(), createVolcanoes(), createGeoOverlay3D(), createHistoryNamesOverlay(),
+  createSubseaCables(), createYachtRoutes(), createFlightRoutes(), createJetStreams(), createDisasters(), createIssOrbit(), createVolcanoes(), createGeoOverlay3D(), createHistoryNamesOverlay(),
   createLighthouse(), createWeatherClouds(), createAurora(), createMagnetism(), createDomeRaytracer(), createConstellations(), createWanderingStars(),
   createMoonSurface(), createLocalStage(),
 ];

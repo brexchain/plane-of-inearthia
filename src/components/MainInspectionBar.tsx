@@ -167,7 +167,14 @@ export function MainInspectionBar({ engine, snap }: HudProps) {
                 <Choices value={s.terrainMode} options={TERRAIN_OPTS} onChange={(v) => { engine.setSettings({ terrainMode: v }); }} />
                 <SectionTitle>Analemma</SectionTitle><Choices value={s.analemma} options={ANALEMMA_OPTS} onChange={analemma} />
               </Dropdown>
-              <Btn data-testid="btn-drain-water" tone="amber" on={s.drainWater} aria-label={s.drainWater ? 'Restore ocean and lake water' : 'Drain oceans and lakes'} onClick={() => engine.setSettings({ drainWater: !s.drainWater })}><Droplets size={14} />{s.drainWater ? 'Dry Earth' : 'Water On'}</Btn>
+                            <Dropdown name="water" testid="dd-water" ariaLabel="Water and sea level mode" width={230} label={<><Droplets size={14} />{s.drainWater ? 'Dry Earth' : (s.flightExag === 1 && !s.drainWater) ? 'Flat seas 0m' : 'Water On'}</>}>
+                <SectionTitle>Sea level & water mode</SectionTitle>
+                <div className="grid grid-cols-1 gap-1">
+                  <Btn wide on={!s.drainWater && s.flightExag > 1} onClick={() => { engine.setSettings({ drainWater: false, flightExag: 100 }); setMenu(null); }}>Water on (Standard sea level)</Btn>
+                  <Btn wide on={!s.drainWater && s.flightExag <= 1} onClick={() => { engine.setSettings({ drainWater: false, flightExag: 1 }); setMenu(null); }}>Flat seas at 0 level (0m datum)</Btn>
+                  <Btn wide on={s.drainWater} onClick={() => { engine.setSettings({ drainWater: true }); setMenu(null); }}>Dry Earth (Expose seabed & trenches)</Btn>
+                </div>
+              </Dropdown>
               <Dropdown name="shading" testid="dd-shading" ariaLabel="Relief shading style" width={260} on={s.shadingStyle !== 'satellite'} label={<><Layers size={14} />{shadingStyleMeta(s.shadingStyle).shortLabel}</>}>
                 <SectionTitle>Shaded relief style</SectionTitle>
                 <Choices value={s.shadingStyle} options={SHADING_OPTS} onChange={(v) => engine.setSettings({ shadingStyle: v })} />
@@ -181,8 +188,8 @@ export function MainInspectionBar({ engine, snap }: HudProps) {
                 <div className="grid grid-cols-2 gap-1"><Btn onClick={() => { engine.flyTo(snap.npc); setMenu(null); }}>Centre map</Btn><Btn onClick={gps}>My GPS</Btn><Btn onClick={() => { engine.select({ kind: 'point', id: `${snap.npc.lat.toFixed(3)},${snap.npc.lon.toFixed(3)}`, label: 'Observer', lat: snap.npc.lat, lon: snap.npc.lon }); setMenu(null); }}>Details</Btn><Btn onClick={() => setMenu('jump')}>Jump…</Btn></div>
                 <SectionTitle>Arrow keys and pad move</SectionTitle><Choices value={s.steerTarget} options={[{ id: 'npc', label: 'Observer' }, { id: 'camera', label: 'Map' }]} onChange={(v) => engine.setSettings({ steerTarget: v })} />
               </Dropdown>
-              <Dropdown name="weather" testid="dd-weather" ariaLabel="Weather" width={230} on={s.showClouds || s.terrainMode === 'weather' || s.showVolcanoes} label={<><CloudSun size={14} />Weather</>}>
-                <Toggle on={s.showClouds} onChange={(v) => engine.setSettings({ showClouds: v })}>3D clouds</Toggle><Toggle on={s.terrainMode === 'weather'} onChange={(v) => engine.setSettings({ terrainMode: v ? 'weather' : 'terrain' })}>Weather map</Toggle><Toggle on={s.showVolcanoes} onChange={(v) => engine.setSettings({ showVolcanoes: v })}>Volcanoes & Ring of Fire</Toggle><Toggle on={s.showDisasters} onChange={(v) => engine.setSettings({ showDisasters: v })}>Natural disasters</Toggle><Toggle on={s.showAurora} onChange={(v) => engine.setSettings({ showAurora: v })}>Aurora</Toggle>
+              <Dropdown name="weather" testid="dd-weather" ariaLabel="Weather" width={235} on={s.showClouds || s.showJetStreams || s.terrainMode === 'weather' || s.showVolcanoes} label={<><CloudSun size={14} />Weather</>}>
+                <Toggle on={s.showClouds} onChange={(v) => engine.setSettings({ showClouds: v })}>3D clouds</Toggle><Toggle on={s.showJetStreams} onChange={(v) => engine.setSettings({ showJetStreams: v })}>Jet streams &amp; wind flow</Toggle><Toggle on={s.terrainMode === 'weather'} onChange={(v) => engine.setSettings({ terrainMode: v ? 'weather' : 'terrain' })}>Weather map</Toggle><Toggle on={s.showVolcanoes} onChange={(v) => engine.setSettings({ showVolcanoes: v })}>Volcanoes &amp; Ring of Fire</Toggle><Toggle on={s.showDisasters} onChange={(v) => engine.setSettings({ showDisasters: v })}>Natural disasters</Toggle><Toggle on={s.showAurora} onChange={(v) => engine.setSettings({ showAurora: v })}>Aurora</Toggle>
               </Dropdown>
               <Dropdown name="solar" testid="dd-solar" ariaLabel="Solar time" width={300} label={<><Clock size={14} /><span className="tabular-nums">{fmtUtc(snap.timeMs).slice(-5)}</span></>}>
                 <SunTravelBar engine={engine} snap={snap} bare />
